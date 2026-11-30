@@ -101,6 +101,37 @@ export const TRACKS = [
     points: [[-40, -45], [20, -48], [70, -35], [88, 0], [75, 40], [40, 56], [2, 46], [-24, 62], [-60, 58], [-86, 25], [-82, -20], [-66, -40]],
     features: [{ type: 'kicker', at: 0.42, len: 6, h: 1.2 }],
   },
+  {
+    id: 'garage', name: 'Garage Workshop', desc: 'Epoxy floor, oil drums & tool chests',
+    width: 11, verge: 2.5, road: 'garagefloor', vergeTex: 'concrete', ground: 'concrete', barrier: 'barrels', curbs: true, skirt: 'concrete',
+    scenery: 'garage', indoor: true, sky: [0xc9ccd1, 0xc9ccd1], fog: 0xb9bec5, sun: { color: 0xf2f6ff, intensity: 2.4, dir: [40, 120, 30] },
+    hemi: [0xf0f4ff, 0x5a5f66, 1.3],
+    points: [[-40, -42], [25, -46], [62, -26], [58, 8], [22, 14], [12, 44], [46, 60], [22, 86], [-30, 82], [-56, 52], [-34, 22], [-70, 2], [-72, -28]],
+    features: [{ type: 'kicker', at: 0.52, len: 6, h: 1.1 }],
+  },
+  {
+    id: 'winter', name: 'Winter Patio', desc: 'Packed snow, snowmen & falling snow',
+    width: 12, verge: 3.5, road: 'snow', vergeTex: 'snowfield', ground: 'snowfield', barrier: 'snowbank', curbs: false, skirt: 'snowfield',
+    scenery: 'winter', weather: 'snow', sky: [0x7d97b8, 0xe3ebf3], fog: 0xdbe4ee, sun: { color: 0xfff4e6, intensity: 2.2, dir: [60, 70, -40] },
+    hemi: [0xe8f0ff, 0x8a96a8, 1.4],
+    points: [[-30, -55], [30, -58], [80, -35], [90, 10], [60, 35], [72, 70], [26, 86], [-14, 60], [-50, 80], [-88, 50], [-80, 5], [-62, -35]],
+    features: [
+      { type: 'whoops', at: 0.22, len: 18, amp: 0.28, period: 3.4 },
+      { type: 'kicker', at: 0.6, len: 6, h: 1.2 },
+    ],
+  },
+  {
+    id: 'beach', name: 'Sandcastle Beach', desc: 'Packed sand, dunes & the sea',
+    width: 13, verge: 4, road: 'sandpack', vergeTex: 'sand', ground: 'sand', barrier: 'buoys', curbs: false, skirt: 'sand',
+    scenery: 'beach', sky: [0x3d8fe0, 0xcdeaff], fog: 0xd6ecfa, sun: { color: 0xfff3d6, intensity: 3.0, dir: [50, 110, 60] },
+    hemi: [0xcfe8ff, 0xc2a878, 1.1],
+    points: [[-35, -50], [25, -55], [78, -38], [95, 0], [70, 30], [86, 65], [40, 82], [0, 62], [-20, 85], [-65, 78], [-92, 40], [-78, -15], [-60, -42]],
+    features: [
+      { type: 'kicker', at: 0.1, len: 7, h: 1.6 },
+      { type: 'whoops', at: 0.4, len: 20, amp: 0.3, period: 3.6 },
+      { type: 'tabletop', at: 0.7, len: 16, h: 1.5 },
+    ],
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -369,6 +400,9 @@ export class Track {
       bricks: { geo: brickGeo(0.9, 0.9, 1.8), h: 0.9, spacing: 1.85, colors: [0xe53935, 0xfdd835, 0x1e88e5, 0x43a047] },
       stones: { geo: new THREE.DodecahedronGeometry(0.7, 0), h: 1.0, spacing: 1.05, colors: [0x8d8a84, 0xa8a49c, 0x6f6b66, 0xbdb7ad], jitter: true },
       cans: { geo: new THREE.CylinderGeometry(0.5, 0.5, 1.25, 16), spacing: 1.05, colors: [0xd32f2f, 0xeeeeee, 0xb0bec5, 0xd32f2f, 0xffc107] },
+      barrels: { geo: new THREE.CylinderGeometry(0.46, 0.46, 1.05, 16), spacing: 0.96, colors: [0x1565c0, 0xc62828, 0xf9a825, 0x2e7d32] },
+      snowbank: { geo: new THREE.SphereGeometry(1, 12, 8).scale(0.85, 0.6, 1.45), h: 1.1, spacing: 2.3, colors: [0xffffff, 0xf0f6ff, 0xe4edf7] },
+      buoys: { geo: new THREE.SphereGeometry(0.5, 14, 10), h: 1.0, spacing: 1.05, colors: [0xe53935, 0xffffff, 0xff9800, 0xffffff] },
     }[type];
     const places = [...this._edgePlacements(-this.wall - 0.5, cfg.spacing), ...this._edgePlacements(this.wall + 0.5, cfg.spacing)];
     const mesh = new THREE.InstancedMesh(cfg.geo, new THREE.MeshStandardMaterial({ roughness: type === 'tires' ? 0.9 : 0.75 }), places.length);
@@ -376,7 +410,7 @@ export class Track {
     const hgt = cfg.h ?? cfg.geo.parameters.height;
     places.forEach((p, k) => {
       if (cfg.jitter) e.set(R() * 3, R() * 6, R() * 3);
-      else e.set(0, p.yaw + (type === 'hay' || type === 'pillows' ? (R() - 0.5) * 0.15 : 0), 0);
+      else e.set(0, p.yaw + (type === 'hay' || type === 'pillows' || type === 'snowbank' ? (R() - 0.5) * 0.15 : 0), 0);
       q.setFromEuler(e);
       m4.compose(new THREE.Vector3(p.x, p.y + hgt / 2, p.z), q, new THREE.Vector3(1, 1, 1));
       mesh.setMatrixAt(k, m4);

@@ -398,6 +398,173 @@ export const SCENERY = {
   },
 };
 
+Object.assign(SCENERY, {
+  garage(t, group, R) {
+    const room = roomShell(t, group, { color: 0x9aa3ad, extra: { z1: 34 } });
+    const place = placer(t, R);
+    const steel = std(0x8a9199, { metalness: 0.7, roughness: 0.35 });
+    const wood = std(0xa47148, { roughness: 0.6 });
+    // Workbench + pegboard with tools along the far wall
+    const benchW = Math.min(110, room.x1 - room.x0 - 40);
+    group.add(mesh(new THREE.BoxGeometry(benchW, 3, 24), wood, room.cx, 30, room.z1 - 14));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) group.add(mesh(new THREE.BoxGeometry(2.5, 30, 2.5), steel, room.cx + sx * (benchW / 2 - 3), 15, room.z1 - 14 + sz * 9));
+    group.add(mesh(new THREE.BoxGeometry(benchW, 30, 1), std(0xc8a97e), room.cx, 50, room.z1 - 1));
+    const tools = [];
+    for (let i = 0; i < 18; i++) {
+      const x = room.cx - benchW / 2 + 6 + i * (benchW - 12) / 17;
+      tools.push({ x, y: 50 + (R() - 0.5) * 10, z: room.z1 - 2.2, sx: 1.2, sy: 8 + R() * 8, sz: 1.2, rz: (R() - 0.5) * 0.6, color: [0xd32f2f, 0x455a64, 0xffb300, 0x1e88e5][i % 4] });
+    }
+    inst(group, new THREE.BoxGeometry(1, 1, 1), std(0xffffff, { metalness: 0.4, roughness: 0.4 }), tools);
+    group.add(mesh(new THREE.BoxGeometry(6, 5, 8), steel, room.cx + benchW / 2 - 12, 34, room.z1 - 14)); // vise
+    // Roller door on the near wall (ribbed)
+    const ribs = [];
+    for (let k = 0; k < 14; k++) ribs.push({ x: room.cx, y: 3 + k * 4.2, z: room.z0 + 0.6, sx: 90, sy: 3.6, sz: 0.8 });
+    inst(group, new THREE.BoxGeometry(1, 1, 1), std(0xcfd4da, { metalness: 0.5, roughness: 0.5 }), ribs, false);
+    // Red tool chests
+    for (let i = 0; i < 3; i++) {
+      const p = place(15, 8, 2);
+      if (!p) break;
+      const chest = new THREE.Group();
+      chest.add(mesh(new THREE.BoxGeometry(24, 36, 16), std(0xc62828, { metalness: 0.3, roughness: 0.4 }), 0, 18, 0));
+      for (let d = 0; d < 6; d++) {
+        chest.add(mesh(new THREE.BoxGeometry(23, 0.4, 0.3), std(0x5a0f0f), 0, 6 + d * 5, 8.1));
+        chest.add(mesh(new THREE.BoxGeometry(10, 0.8, 0.8), steel, 0, 8 + d * 5, 8.3));
+      }
+      for (const [x, z] of [[-10, -6], [10, -6], [-10, 6], [10, 6]]) chest.add(mesh(new THREE.CylinderGeometry(1, 1, 1.4, 10), std(0x111111), x, 0.7, z));
+      chest.position.set(p.x, 0, p.z); chest.rotation.y = R() * 6;
+      group.add(chest);
+    }
+    // Stacks of real (giant) car tyres and oil drums
+    const tyres = [], drums = [];
+    for (let i = 0; i < 4; i++) {
+      const p = place(9, 12, 2);
+      if (!p) break;
+      const n = 2 + Math.floor(R() * 3);
+      for (let k = 0; k < n; k++) tyres.push({ x: p.x + (R() - 0.5), y: 2.6 + k * 5.2, z: p.z + (R() - 0.5), rx: Math.PI / 2 });
+    }
+    for (let i = 0; i < 6; i++) { const p = place(5, 10, 1); if (p) drums.push({ x: p.x, y: 6, z: p.z, color: [0x1565c0, 0xc62828, 0x2e7d32][i % 3] }); }
+    inst(group, new THREE.TorusGeometry(6, 2.6, 10, 24), std(0x1a1a1a, { roughness: 0.95 }), tyres);
+    inst(group, new THREE.CylinderGeometry(4, 4, 12, 18), std(0xffffff, { metalness: 0.4, roughness: 0.4 }), drums);
+    // Traffic cones and oil stains
+    const cones = [], stains = [];
+    t._scatter(R, 22, 1.5, 10, (x, z) => cones.push({ x, y: 1.5, z }));
+    t._scatter(R, 30, -t.wall + 1, 6, (x, z) => stains.push({ x, y: -0.045, z, s: 1.5 + R() * 4, rx: -Math.PI / 2 }));
+    inst(group, new THREE.ConeGeometry(1.1, 3, 14), std(0xff6d00), cones);
+    inst(group, new THREE.CircleGeometry(1, 20), new THREE.MeshStandardMaterial({ color: 0x14110d, transparent: true, opacity: 0.55, roughness: 0.15, metalness: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), stains, false);
+  },
+
+  winter(t, group, R) {
+    const place = placer(t, R);
+    // Snowy pines: three cone tiers with snow caps
+    const trunks = [], tiers = [], caps = [];
+    for (let i = 0; i < 45; i++) {
+      const p = place(4.5, 40, 3);
+      if (!p) break;
+      const s = 0.8 + R() * 0.7;
+      trunks.push({ x: p.x, y: 1.2 * s, z: p.z, s });
+      for (let k = 0; k < 3; k++) {
+        const w = (3.6 - k * 0.9) * s, y = (3 + k * 2.4) * s;
+        tiers.push({ x: p.x, y, z: p.z, sx: w, sy: 3.2 * s, sz: w, ry: R() * 3, color: new THREE.Color().setHSL(0.36 + R() * 0.03, 0.45, 0.17 + R() * 0.05) });
+        caps.push({ x: p.x, y: y + 0.9 * s, z: p.z, sx: w * 0.62, sy: 1.5 * s, sz: w * 0.62, ry: R() * 3 });
+      }
+    }
+    inst(group, new THREE.CylinderGeometry(0.35, 0.45, 2.4, 7), std(0x5d4037), trunks);
+    inst(group, new THREE.ConeGeometry(1, 1, 8), std(0xffffff, { flatShading: true }), tiers);
+    inst(group, new THREE.ConeGeometry(1, 1, 8), std(0xffffff, { flatShading: true }), caps);
+    // Snowmen
+    const snow = std(0xf8fbff, { roughness: 0.9 });
+    for (let i = 0; i < 5; i++) {
+      const p = place(4, 12, 1);
+      if (!p) break;
+      const m = new THREE.Group();
+      m.add(mesh(new THREE.SphereGeometry(3, 16, 12), snow, 0, 2.6, 0));
+      m.add(mesh(new THREE.SphereGeometry(2.2, 16, 12), snow, 0, 6.6, 0));
+      m.add(mesh(new THREE.SphereGeometry(1.6, 16, 12), snow, 0, 9.6, 0));
+      const nose = mesh(new THREE.ConeGeometry(0.3, 1.6, 8), std(0xff7a1a), 0, 9.6, 1.9);
+      nose.rotation.x = Math.PI / 2; m.add(nose);
+      for (const x of [-0.6, 0.6]) m.add(mesh(new THREE.SphereGeometry(0.2, 6, 5), std(0x111111), x, 10.1, 1.4));
+      for (const y of [5.6, 6.6, 7.6]) m.add(mesh(new THREE.SphereGeometry(0.22, 6, 5), std(0x111111), 0, y, 2.15));
+      m.add(mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.25, 16), std(0x222222), 0, 11, 0));
+      m.add(mesh(new THREE.CylinderGeometry(0.95, 0.95, 1.8, 16), std(0x222222), 0, 12, 0));
+      m.add(mesh(new THREE.TorusGeometry(1.75, 0.35, 8, 20), std(0xd32f2f), 0, 8.3, 0)).rotation.x = Math.PI / 2; // scarf
+      m.position.set(p.x, 0, p.z); m.rotation.y = R() * 6;
+      group.add(m);
+    }
+    // Frozen pond + drifts
+    const pp = place(18, 30, 2);
+    if (pp) {
+      const ice = new THREE.Mesh(new THREE.CircleGeometry(17, 40), new THREE.MeshStandardMaterial({ color: 0xbfe3f5, roughness: 0.05, metalness: 0.25, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+      ice.rotation.x = -Math.PI / 2; ice.position.set(pp.x, -0.04, pp.z); ice.receiveShadow = true;
+      group.add(ice);
+    }
+    const drifts = [];
+    t._scatter(R, 30, 3, 40, (x, z) => drifts.push({ x, y: -0.4, z, sx: 4 + R() * 6, sy: 1 + R() * 1.5, sz: 4 + R() * 6 }));
+    inst(group, new THREE.SphereGeometry(1, 14, 8), snow, drifts);
+  },
+
+  beach(t, group, R) {
+    const b = t.bounds();
+    const shore = b.maxZ + 45;
+    // The sea beyond the far side, a wet-sand band and a line of surf
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(1400, 600), new THREE.MeshStandardMaterial({ color: 0x1e88e5, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.94 }));
+    sea.rotation.x = -Math.PI / 2; sea.position.set((b.minX + b.maxX) / 2, -0.02, shore + 300);
+    sea.receiveShadow = true;
+    group.add(sea);
+    const band = (w, z, color, y) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1400, w), std(color, { roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); m.rotation.x = -Math.PI / 2; m.position.set((b.minX + b.maxX) / 2, y, z); group.add(m); };
+    band(14, shore - 7, 0xa98455, -0.04);
+    band(2.5, shore + 1, 0xffffff, -0.01);
+    const place = placer(t, R);
+    const sand = std(0xd8b47a, { roughness: 0.95 });
+    // Sandcastles: keep + four towers with cones
+    for (let i = 0; i < 4; i++) {
+      const p = place(7, 10, 2);
+      if (!p) break;
+      const c = new THREE.Group();
+      c.add(mesh(new THREE.BoxGeometry(8, 4, 8), sand, 0, 2, 0));
+      c.add(mesh(new THREE.CylinderGeometry(2.2, 2.6, 7, 10), sand, 0, 3.5, 0));
+      for (const [x, z] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) {
+        c.add(mesh(new THREE.CylinderGeometry(1.4, 1.6, 5.5, 10), sand, x, 2.75, z));
+        c.add(mesh(new THREE.ConeGeometry(1.6, 2, 10), sand, x, 6.5, z));
+      }
+      c.add(mesh(new THREE.ConeGeometry(2.4, 2.6, 10), sand, 0, 8.3, 0));
+      c.add(mesh(new THREE.BoxGeometry(0.06, 1.2, 0.9), std(0xe53935), 0, 10.5, 0.45)); // flag
+      c.position.set(p.x, 0, p.z); c.rotation.y = R() * 6;
+      group.add(c);
+    }
+    // Umbrellas with towels
+    const poles = [], canopies = [], towels = [];
+    for (let i = 0; i < 6; i++) {
+      const p = place(5, 14, 1);
+      if (!p) break;
+      const col = [0xe53935, 0x1e88e5, 0xffca28, 0x43a047, 0xab47bc, 0xff7043][i];
+      poles.push({ x: p.x, y: 4, z: p.z, rz: (R() - 0.5) * 0.2 });
+      canopies.push({ x: p.x, y: 8, z: p.z, ry: R() * 3, color: col });
+      towels.push({ x: p.x + 2.5, y: 0.08, z: p.z + 1, ry: R() * 3, color: [0xffffff, 0xffeb3b, 0x80deea][i % 3] });
+    }
+    inst(group, new THREE.CylinderGeometry(0.12, 0.12, 8, 6), std(0xeeeeee, { metalness: 0.5 }), poles);
+    inst(group, new THREE.ConeGeometry(4.6, 1.6, 10), std(0xffffff, { side: THREE.DoubleSide }), canopies);
+    inst(group, new THREE.BoxGeometry(3, 0.12, 6), std(0xffffff), towels, false);
+    // Buckets, spades, beach balls, palms, shells
+    const buckets = [], balls = [], shells = [];
+    for (let i = 0; i < 6; i++) { const p = place(2.5, 8, 1); if (p) buckets.push({ x: p.x, y: 1.3, z: p.z, color: [0xff5252, 0x40c4ff, 0xffd740][i % 3] }); }
+    for (let i = 0; i < 8; i++) { const p = place(2, 10, 1); if (p) balls.push({ x: p.x, y: 1.4, z: p.z, s: 1.4, ry: R() * 6, color: [0xff4081, 0x00e5ff, 0xffea00, 0x76ff03][i % 4] }); }
+    t._scatter(R, 60, 1, 15, (x, z) => shells.push({ x, y: 0.1, z, s: 0.4 + R() * 0.4, ry: R() * 6, color: [0xffccbc, 0xf8bbd0, 0xfff3e0][Math.floor(R() * 3)] }));
+    inst(group, new THREE.CylinderGeometry(1.2, 0.9, 2.6, 14), std(0xffffff, { roughness: 0.5 }), buckets);
+    inst(group, new THREE.SphereGeometry(1, 16, 12), std(0xffffff, { roughness: 0.4 }), balls);
+    inst(group, new THREE.ConeGeometry(1, 0.6, 5), std(0xffffff), shells, false);
+    const trunks = [], fronds = [];
+    for (let i = 0; i < 9; i++) {
+      const p = place(5, 26, 3);
+      if (!p) break;
+      const h = 13 + R() * 9;
+      trunks.push({ x: p.x, y: h / 2, z: p.z, sy: h, rz: (R() - 0.5) * 0.25 });
+      for (let k = 0; k < 8; k++) fronds.push({ x: p.x, y: h, z: p.z, order: 'YXZ', ry: (k / 8) * Math.PI * 2, rx: 0.35 + R() * 0.35, s: 1.7, color: new THREE.Color().setHSL(0.25 + R() * 0.05, 0.55, 0.32) });
+    }
+    inst(group, new THREE.CylinderGeometry(0.55, 0.85, 1, 8), std(0x8d6e4a), trunks);
+    inst(group, leafGeo(3.2, 1.1), std(0xffffff, { side: THREE.DoubleSide }), fronds);
+  },
+});
+
 /** A toy brick: box with studs on top, base at -h/2. */
 export function brickGeo(w, h, d) {
   const parts = [new THREE.BoxGeometry(w, h, d)];

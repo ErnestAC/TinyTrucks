@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { VEHICLES, buildVehicle, vehicleStats } from './vehicles.js';
 import { TRACKS, Track } from './tracks.js';
-import { Car, collideCars } from './physics.js';
+import { Car, collideCars, collideRemote } from './physics.js';
 import { AIDriver } from './ai.js';
 import { Input } from './input.js';
 import { Particles, Sound, Rain, SkidMarks } from './effects.js';
+import { Multiplayer } from './multiplayer.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -41,6 +42,14 @@ const sound = new Sound();
 const particles = new Particles(scene);
 const skids = new SkidMarks(scene);
 
+/** Precipitation for the current track: rain (storm) or snow, sized for the graphics mode. */
+function makeWeather() {
+  if (S.rain) { S.rain.dispose(); S.rain = null; }
+  const w = S.track?.def.weather, n = GFX[gfxMode].rain;
+  if (w === 'storm') S.rain = new Rain(scene, n);
+  else if (w === 'snow') S.rain = new Rain(scene, Math.round(n * 0.8), { fall: 4.5, len: 0.14, wind: { x: 1.2, z: 0.5 }, color: 0xffffff, opacity: 0.9, sway: 1.5 });
+}
+
 /** Shadow-map size of the current track's sun for the current graphics mode. */
 function applyShadowQuality() {
   const sun = S.track?.sun, size = GFX[gfxMode].shadowMap;
@@ -60,7 +69,7 @@ function setGraphics(mode) {
   renderer.shadowMap.type = g.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   resize();
   applyShadowQuality();
-  if (S.rain) { S.rain.dispose(); S.rain = new Rain(scene, g.rain); }
+  if (S.rain) makeWeather();
 }
 
 function resize() {
@@ -103,8 +112,8 @@ function loadTrack(idx) {
   scene.add(S.trackGroup);
   const indoor = !!TRACKS[idx].indoor;
   // weather
-  if (S.rain) { S.rain.dispose(); S.rain = null; }
-  if (TRACKS[idx].weather === 'storm') { S.rain = new Rain(scene, GFX[gfxMode].rain); S.flashIn = 4 + Math.random() * 6; }
+  makeWeather();
+  S.flashIn = 4 + Math.random() * 6;
   applyShadowQuality();
   sound.rain(0);
   scene.fog = new THREE.Fog(TRACKS[idx].fog, indoor ? 150 : 110, indoor ? 420 : 520);
@@ -122,17 +131,17 @@ function clearCars() {
 }
 
 /** Menu showcase: just the selected car on the grid. */
-function setupShowcase() {
+function setupShowcase(color) {
   clearCars();
   const spec = VEHICLES[S.carIdx];
-  const car = new Car(spec, S.track, buildVehicle(spec), { name: 'You', isPlayer: true });
+  const car = new Car(spec, S.track, buildVehicle(spec, color ?? undefined), { name: 'You', isPlayer: true });
   scene.add(car.model.root);
   car.placeAt(S.track.pointAt(S.track.length - 6, 0));
   S.cars = [car];
   S.player = car;
 }
 
-function setupRace() {
+function resetRaceState() {
   clearCars();
   S.finishOrder = [];
   S.raceTime = 0;
@@ -140,6 +149,10 @@ function setupRace() {
   skids.clear();
   S.resultsTimer = -1;
   particles.clear();
+}
+
+function setupRace() {
+  resetRaceState();
   const n = S.aiCount;
   // Opponents: a varied mix of vehicles
   const pool = [];
@@ -178,6 +191,11 @@ const native = window.Capacitor?.isNativePlatform?.() ? window.Capacitor : null;
 
 function pauseGame() {
   if (S.mode !== 'race' && S.mode !== 'countdown') return;
+  if (S.mpRace) { // can't freeze other players' race: toggle an overlay instead
+    S.mpPaused = !S.mpPaused;
+    if (S.mpPaused) showScreen('pause'); else showScreen(null);
+    return;
+  }
   S.pausedFrom = S.mode;
   S.mode = 'paused';
   sound.silence();
@@ -203,7 +221,13 @@ function startRace() {
   S.aiCount = +$('opt-ai').value;
   S.difficulty = +$('opt-diff').value;
   if (S.loadedTrack !== S.trackIdx) { loadTrack(S.trackIdx); S.loadedTrack = S.trackIdx; }
+  S.mpRace = false;
+  document.body.classList.remove('mp');
   setupRace();
+  beginCountdown();
+}
+
+function beginCountdown() {
   S.mode = 'countdown';
   S.countdown = 3.999;
   S.lastBeep = 4;
@@ -213,8 +237,157 @@ function startRace() {
   $('touch').classList.toggle('hidden', !matchMedia('(pointer: coarse)').matches);
 }
 
+// ---------------------------------------------------------------------------
+// Multiplayer (peer-to-peer; see multiplayer.js / net.js)
+// ---------------------------------------------------------------------------
+let mp = null;
+
+function openMultiplayer(code) {
+  mp ||= new Multiplayer(gameAPI);
+  sound.init();
+  S.mpRace = false;
+  S.mpPaused = false;
+  S.mode = 'mp';
+  document.body.classList.add('mp');
+  $('hud').classList.add('hidden');
+  $('touch').classList.add('hidden');
+  $('countdown').classList.add('hidden');
+  sound.silence();
+  showScreen('mp');
+  mp.open(code);
+  if (!mp.lobby) { S.lobbyKey = null; setupShowcase(); }
+}
+
+/** Start a multiplayer race: one local car, the other players' cars driven by network state. */
+function startRaceMP(race, players, myId) {
+  sound.init();
+  enterMobileRaceView();
+  S.mpRace = true;
+  S.mpPaused = false;
+  S.lobbyKey = null;
+  S.trackIdx = race.track;
+  S.laps = race.laps;
+  if (S.loadedTrack !== race.track) { loadTrack(race.track); S.loadedTrack = race.track; }
+  resetRaceState();
+  players.forEach((pl, k) => {
+    const spec = VEHICLES[pl.vehicle] ?? VEHICLES[0];
+    const local = pl.id === myId;
+    const car = new Car(spec, S.track, buildVehicle(spec, pl.color ?? undefined, { number: pl.number }), { name: pl.name, isPlayer: local });
+    car.color = pl.color ?? spec.color;
+    car.netId = pl.id;
+    car.remote = !local;
+    if (car.remote) car.net = { buf: [] };
+    car.placeAt(S.track.gridSlot(k));
+    car.lapsDone = 0;
+    scene.add(car.model.root);
+    S.cars.push(car);
+    if (local) S.player = car;
+  });
+  const p = S.player;
+  S.bestKey = `best.${TRACKS[S.trackIdx].id}.${p.spec.id}`;
+  S.best = store.get(S.bestKey, null);
+  S.camYaw = p.yaw;
+  camera.position.set(p.pos.x - Math.sin(p.yaw) * 8, p.pos.y + 4, p.pos.z - Math.cos(p.yaw) * 8);
+  beginCountdown();
+}
+
+const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
+/** Compact snapshot of the local car: [x,y,z, yaw, vx,vy,vz, steer, progress, laps, grounded, slip, handbrake]. */
+function localState() {
+  const p = S.player;
+  if (!p || !S.mpRace) return null;
+  return [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z), r3(p.yaw), r2(p.vel.x), r2(p.vel.y), r2(p.vel.z), r3(p.steerAngle),
+    Math.round(p.progress * 10) / 10, p.lapsDone, p.grounded ? 1 : 0, Math.round(p.slip * 10) / 10, p.controls.handbrake ? 1 : 0];
+}
+
+const remoteCar = (id) => S.cars.find((c) => c.remote && c.netId === id);
+
+function applyRemoteState(id, s) {
+  const c = remoteCar(id);
+  if (!c || !Array.isArray(s) || s.length < 13 || !s.every(Number.isFinite)) return;
+  const buf = c.net.buf;
+  buf.push({ t: performance.now(), s });
+  if (buf.length > 10) buf.shift();
+  c.progress = s[8];
+  c.lapsDone = s[9];
+}
+
+function remoteFinish(id, time, best) {
+  const c = remoteCar(id);
+  if (!c || c.finished || !(time > 0)) return;
+  c.finished = true;
+  c.finishTime = time;
+  c.bestLap = best > 0 ? best : null;
+  S.finishOrder.push(c);
+  if (S.mode === 'results') showResults();
+}
+
+function removeRemote(id) {
+  const c = remoteCar(id);
+  if (!c) return;
+  scene.remove(c.model.root);
+  S.cars = S.cars.filter((x) => x !== c);
+  S.finishOrder = S.finishOrder.filter((x) => x !== c);
+  $('hud-of').textContent = '/' + S.cars.length;
+  if (S.mode === 'results') showResults();
+}
+
+const lerpAngle = (a, b, f) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * f;
+const INTERP_DELAY = 100; // ms: render remote cars slightly in the past so there are two snapshots to blend
+
+/** Place a remote car from its snapshot buffer (interpolate, or briefly extrapolate). */
+function updateRemote(c, dt) {
+  const buf = c.net.buf;
+  if (buf.length) {
+    const rt = performance.now() - INTERP_DELAY;
+    let i = buf.length - 1;
+    while (i > 0 && buf[i].t > rt) i--;
+    const a = buf[i], b = buf[i + 1];
+    let st = a.s, f = 0, ext = 0;
+    if (b && rt > a.t) f = Math.min(1, (rt - a.t) / Math.max(1, b.t - a.t));
+    else if (!b && rt > a.t) ext = Math.min(0.25, (rt - a.t) / 1000);
+    const lerp = (k) => (b ? st[k] + (b.s[k] - st[k]) * f : st[k]);
+    c.pos.set(lerp(0) + st[4] * ext, lerp(1), lerp(2) + st[6] * ext);
+    c.yaw = b ? lerpAngle(st[3], b.s[3], f) : st[3];
+    c.vel.set(lerp(4), lerp(5), lerp(6));
+    c.steerAngle = lerp(7);
+    const latest = buf[buf.length - 1].s;
+    c.grounded = !!latest[10];
+    c.slip = latest[11];
+    c.controls.handbrake = !!latest[12];
+    c.controls.brake = 0;
+  }
+  const pr = S.track.project(c.pos.x, c.pos.z, c.hint, c.pos.y);
+  c.hint = pr.i;
+  c.trackS = pr.s; // used by the autopilot's lane-dodging after you finish
+  c.lat = pr.lat;
+  const road = S.track.def.road;
+  c.surface = Math.abs(pr.lat) > S.track.half + 0.2 ? 'verge' : S.track.puddles.length && S.track.inPuddle(pr.s) ? 'puddle' : road;
+  c.syncModel(dt);
+}
+
+const gameAPI = {
+  VEHICLES, TRACKS, store, toast,
+  get thumbs() { return menuThumbs; },
+  showLobbyScene(track, vehicle, color) {
+    if (S.mode !== 'mp') return;
+    if (S.loadedTrack !== track) { S.trackIdx = track; loadTrack(track); S.loadedTrack = track; S.lobbyKey = null; }
+    const key = `${vehicle}|${color}`;
+    if (S.lobbyKey !== key || !S.player) { S.carIdx = vehicle; setupShowcase(color); S.lobbyKey = key; }
+  },
+  startRace: startRaceMP,
+  localState, applyRemoteState, remoteFinish, removeRemote,
+  raceActive: () => !!S.mpRace && ['countdown', 'race', 'results'].includes(S.mode),
+  endRace() { S.mpRace = false; S.mpPaused = false; },
+  toMenu() { S.mpRace = false; document.body.classList.remove('mp'); goMenu(); },
+  openMultiplayer: () => openMultiplayer(),
+};
+
 function goMenu() {
   S.mode = 'menu';
+  S.mpRace = false;
+  S.mpPaused = false;
+  document.body.classList.remove('mp');
   try { screen.orientation.unlock(); } catch { /* unsupported */ }
   sound.silence();
   $('hud').classList.add('hidden');
@@ -227,7 +400,7 @@ function goMenu() {
 }
 
 function showScreen(id) {
-  for (const s of ['menu', 'pause', 'results']) $(s).classList.toggle('hidden', s !== id);
+  for (const s of ['menu', 'pause', 'results', 'mp']) $(s).classList.toggle('hidden', s !== id);
   S.overlayFocus = 0;
   updateOverlayFocus();
 }
@@ -252,7 +425,7 @@ function updateRace(dt) {
   if (racing) S.raceTime += dt;
 
   // Controls
-  if (racing && !p.finished) {
+  if (racing && !p.finished && !S.mpPaused) {
     p.controls.steer = input.steer;
     p.controls.throttle = input.throttle;
     p.controls.brake = input.brake;
@@ -267,16 +440,21 @@ function updateRace(dt) {
 
   // Physics at a fixed rate
   acc += dt;
+  const locals = S.mpRace ? S.cars.filter((c) => !c.remote) : S.cars;
+  const remotes = S.mpRace ? S.cars.filter((c) => c.remote) : null;
+  const onHit = (a, b, str) => {
+    if (a === p || b === p) { sound.hit(str); input.rumble(Math.min(1, str / 12), 120); S.shake = Math.max(S.shake, str * 0.02); }
+  };
   while (acc >= STEP) {
-    for (const c of S.cars) c.step(STEP);
-    collideCars(S.cars, (a, b, str) => {
-      if (a === p || b === p) { sound.hit(str); input.rumble(Math.min(1, str / 12), 120); S.shake = Math.max(S.shake, str * 0.02); }
-    });
+    for (const c of locals) c.step(STEP);
+    collideCars(locals, onHit);
+    if (remotes) collideRemote(locals, remotes, onHit);
     acc -= STEP;
   }
 
   // Car events, effects, laps
   for (const c of S.cars) {
+    if (c.remote) { updateRemote(c, dt); emitEffects(c, dt); continue; }
     for (const e of c.events) {
       if (e.type === 'hit' && c === p) { sound.hit(e.strength); input.rumble(Math.min(1, e.strength / 14), 140); S.shake = Math.max(S.shake, e.strength * 0.025); }
       if (e.type === 'land') {
@@ -308,6 +486,7 @@ function updateRace(dt) {
         c.finishTime = S.raceTime;
         S.finishOrder.push(c);
         if (c === p) {
+          if (S.mpRace) mp?.localFinished(c.finishTime, c.bestLap);
           const pos = S.finishOrder.length;
           toast(pos === 1 ? '🏆 YOU WIN!' : `FINISHED ${ordinal(pos)}`, 3);
           sound.beep(880, 0.4);
@@ -326,7 +505,7 @@ function updateRace(dt) {
 }
 
 function standings() {
-  const fin = S.finishOrder;
+  const fin = [...S.finishOrder].sort((a, b) => a.finishTime - b.finishTime);
   const rest = S.cars.filter((c) => !c.finished).sort((a, b) => b.progress - a.progress);
   return [...fin, ...rest];
 }
@@ -336,14 +515,20 @@ const ordinal = (n) => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 
 function showResults() {
   S.mode = 'results';
   sound.silence();
-  const rows = standings().map((c, i) => `
-    <tr class="${c === S.player ? 'you' : ''}">
-      <td>${ordinal(i + 1)}</td><td>${c.name}</td><td>${c.spec.name}</td>
-      <td>${c.finished ? fmt(c.finishTime) : 'DNF'}</td><td>${fmt(c.bestLap)}</td>
-    </tr>`).join('');
-  $('results-table').innerHTML = `<tr><th>Pos</th><th>Driver</th><th>Vehicle</th><th>Time</th><th>Best lap</th></tr>${rows}`;
+  const table = $('results-table');
+  const row = (cells, tag = 'td', cls = '') => {
+    const tr = document.createElement('tr');
+    if (cls) tr.className = cls;
+    for (const text of cells) { const c = document.createElement(tag); c.textContent = text; tr.appendChild(c); }
+    return tr;
+  };
+  table.replaceChildren(
+    row(['Pos', 'Driver', 'Vehicle', 'Time', 'Best lap'], 'th'),
+    ...standings().map((c, i) => row([ordinal(i + 1), c.name, c.spec.name, c.finished ? fmt(c.finishTime) : S.mpRace ? 'racing…' : 'DNF', fmt(c.bestLap)], 'td', c === S.player ? 'you' : '')),
+  );
   $('hud').classList.add('hidden');
   $('touch').classList.add('hidden');
+  if (S.mpPaused) S.mpPaused = false;
   showScreen('results');
 }
 
@@ -355,6 +540,7 @@ const DUST = {
   concrete: new THREE.Color(0.7, 0.7, 0.68), wood: new THREE.Color(0.75, 0.65, 0.5), smoke: new THREE.Color(0.85, 0.85, 0.85),
   savanna: new THREE.Color(0.85, 0.7, 0.4), playmat: new THREE.Color(0.9, 0.85, 0.75), soil: new THREE.Color(0.3, 0.22, 0.15),
   tiles: new THREE.Color(0.9, 0.9, 0.88), mud: new THREE.Color(0.33, 0.22, 0.13), splash: new THREE.Color(0.62, 0.6, 0.55),
+  snowfield: new THREE.Color(0.96, 0.98, 1), snow: new THREE.Color(0.93, 0.96, 1), sandpack: new THREE.Color(0.78, 0.64, 0.42),
 };
 function surfaceColor(c) {
   const def = S.track.def;
@@ -362,11 +548,13 @@ function surfaceColor(c) {
   if (c.surface === 'dirt') return DUST.dirt;
   if (c.surface === 'mud') return DUST.mud;
   if (c.surface === 'puddle') return DUST.splash;
+  if (c.surface === 'snow') return DUST.snow;
+  if (c.surface === 'sandpack') return DUST.sandpack;
   return null;
 }
-const SKID = { asphalt: 0x111111, linoleum: 0x2a2a2a, carpet: 0x172238, sandrug: 0x6b5232, foam: 0x1d4a22, dirt: 0x2a1a0c, mud: 0x1a0f06, puddle: 0x1a0f06 };
+const SKID = { asphalt: 0x111111, linoleum: 0x2a2a2a, carpet: 0x172238, sandrug: 0x6b5232, foam: 0x1d4a22, dirt: 0x2a1a0c, mud: 0x1a0f06, puddle: 0x1a0f06, garagefloor: 0x1a1a1a, snow: 0x8fa2b6, sandpack: 0x6b4f2a };
 function skidColor(c) {
-  if (c.surface === 'verge') return { grass: 0x2c4418, sand: 0x7a5a32, soil: 0x1a120a, savanna: 0x6a4a14, playmat: 0x333333 }[S.track.def.vergeTex] ?? 0x222222;
+  if (c.surface === 'verge') return { grass: 0x2c4418, sand: 0x7a5a32, soil: 0x1a120a, savanna: 0x6a4a14, playmat: 0x333333, snowfield: 0xa3b4c6, concrete: 0x333333 }[S.track.def.vergeTex] ?? 0x222222;
   return SKID[c.surface] ?? 0x151515;
 }
 /** Dark tyre streaks under the rear wheels while sliding, handbraking or braking hard. */
@@ -427,8 +615,9 @@ function updateWeather(dt) {
   if (!S.rain) return;
   const paused = S.mode === 'paused';
   if (!paused) S.rain.update(dt, camera.position);
-  sound.rain(paused || S.mode === 'results' ? 0 : 1);
   const tr = S.track;
+  if (tr.def.weather !== 'storm') return; // snow: no rain hiss, no lightning
+  sound.rain(paused || S.mode === 'results' ? 0 : 1);
   if (paused) return;
   S.flashIn -= dt;
   if (S.flashIn <= 0) {
@@ -454,7 +643,7 @@ function updateCamera(dt) {
   const p = S.player;
   if (!p) return;
   let fov = 65;
-  if (S.mode === 'menu') {
+  if (S.mode === 'menu' || S.mode === 'mp') {
     S.orbit += dt * 0.25;
     const r = p.spec.body === 'monster' ? 7.5 : 6;
     camera.position.set(p.pos.x + Math.cos(S.orbit) * r, p.pos.y + 2.4, p.pos.z + Math.sin(S.orbit) * r);
@@ -615,7 +804,7 @@ function makeThumbs() {
     const m = buildVehicle(spec);
     sc.add(m.root);
     m.root.rotation.y = 0.35;
-    const big = spec.body === 'monster' ? 1.35 : 1;
+    const big = { monster: 1.35, crawler: 1.2, stadium: 1.12 }[spec.body] ?? 1;
     cam.position.set(2.7 * big, 1.5 * big, 3.2 * big);
     cam.lookAt(0, 0.45 * big, 0);
     r.render(sc, cam);
@@ -635,7 +824,7 @@ function trackThumb(def) {
   const c = document.createElement('canvas');
   c.width = 300; c.height = 180;
   const g = c.getContext('2d');
-  const bgs = { grass: '#3f7a2c', sand: '#b89260', concrete: '#555a62', wood: '#9a6a3c', playmat: '#3d8ee0', soil: '#3a2a1c', tiles: '#8a8a86' };
+  const bgs = { grass: '#3f7a2c', sand: '#b89260', concrete: '#555a62', wood: '#9a6a3c', playmat: '#3d8ee0', soil: '#3a2a1c', tiles: '#8a8a86', snowfield: '#dfe7f0' };
   g.fillStyle = bgs[def.ground] || '#333';
   g.fillRect(0, 0, 300, 180);
   const b = tr.bounds();
@@ -653,7 +842,7 @@ function trackThumb(def) {
     }
     g.stroke();
   };
-  const roadCol = { asphalt: '#2d2f33', dirt: '#6b4a2a', carpet: '#3c5a86', sandrug: '#d9c29a', foam: '#3f9a4a', mud: '#6b4a30', linoleum: '#e6e3da' }[def.road] || '#444';
+  const roadCol = { asphalt: '#2d2f33', dirt: '#6b4a2a', carpet: '#3c5a86', sandrug: '#d9c29a', foam: '#3f9a4a', mud: '#6b4a30', linoleum: '#e6e3da', garagefloor: '#8b939e', snow: '#9fb3c8', sandpack: '#a8814a' }[def.road] || '#444';
   draw('#000', def.width * sc + 6);
   draw(roadCol, def.width * sc);
   draw('#000', def.width * sc + 6, (k) => tr.h[k] > 2.5);
@@ -662,8 +851,9 @@ function trackThumb(def) {
 }
 
 let carCards = [], trackCards = [];
+let menuThumbs = [];
 function buildMenu() {
-  const thumbs = makeThumbs();
+  const thumbs = (menuThumbs = makeThumbs());
   const cl = $('car-list');
   carCards = VEHICLES.map((v, i) => {
     const d = document.createElement('div');
@@ -685,6 +875,7 @@ function buildMenu() {
     return d;
   });
   $('btn-start').onclick = () => startRace();
+  $('btn-mp').onclick = () => openMultiplayer();
   for (const id of ['opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx']) $(id).addEventListener('change', (e) => e.target.blur());
   $('opt-gfx').value = gfxMode;
   $('opt-gfx').addEventListener('change', (e) => setGraphics(e.target.value));
@@ -701,7 +892,7 @@ function selectTrack(i) {
   if (S.mode === 'menu') { loadTrack(S.trackIdx); S.loadedTrack = S.trackIdx; setupShowcase(); }
 }
 
-const MENU_ROWS = ['car', 'track', 'opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx', 'btn-start'];
+const MENU_ROWS = ['car', 'track', 'opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx', 'btn-start', 'btn-mp'];
 function refreshMenu() {
   carCards.forEach((c, i) => c.classList.toggle('selected', i === S.carIdx));
   trackCards.forEach((c, i) => c.classList.toggle('selected', i === S.trackIdx));
@@ -728,7 +919,7 @@ function menuEvent(ev) {
       sel.selectedIndex = clamp(sel.selectedIndex + dir, 0, sel.options.length - 1);
       sel.dispatchEvent(new Event('change')); // controller changes apply like mouse/touch ones
     }
-  } else if (ev === 'confirm') { startRace(); return; }
+  } else if (ev === 'confirm') { if (row === 'btn-mp') openMultiplayer(); else startRace(); return; }
   else return;
   sound.init();
   sound.beep(dir ? 520 : 440, 0.05, 0.08);
@@ -736,18 +927,22 @@ function menuEvent(ev) {
 }
 
 function overlayButtons() {
-  const id = S.mode === 'paused' ? 'pause' : 'results';
-  return [...document.querySelectorAll(`#${id} [data-action]`)];
+  const id = S.mode === 'paused' || S.mpPaused ? 'pause' : 'results';
+  return [...document.querySelectorAll(`#${id} [data-action]`)].filter((b) => b.offsetParent !== null);
 }
 function updateOverlayFocus() {
   document.querySelectorAll('#pause .focused, #results .focused').forEach((e) => e.classList.remove('focused'));
-  if (S.mode !== 'paused' && S.mode !== 'results') return;
+  if (S.mode !== 'paused' && S.mode !== 'results' && !S.mpPaused) return;
   const b = overlayButtons()[S.overlayFocus];
   if (b && (input.lastDevice === 'keyboard' || input.lastDevice === 'gamepad')) b.classList.add('focused');
 }
 
 function doAction(a) {
-  if (a === 'resume') { S.mode = S.pausedFrom || 'race'; showScreen(null); $('hud').classList.remove('hidden'); }
+  if (a === 'resume') {
+    if (S.mpPaused) { S.mpPaused = false; showScreen(null); return; }
+    S.mode = S.pausedFrom || 'race'; showScreen(null); $('hud').classList.remove('hidden');
+  }
+  else if (a === 'leave' || a === 'lobby') { S.mpPaused = false; mp?.returnToLobby(); }
   else if (a === 'restart') startRace();
   else if (a === 'menu') goMenu();
 }
@@ -755,7 +950,7 @@ function doAction(a) {
 function handleEvents(events) {
   for (const ev of events) {
     if (S.mode === 'menu') menuEvent(ev);
-    else if (S.mode === 'race' || S.mode === 'countdown') {
+    else if ((S.mode === 'race' || S.mode === 'countdown') && !S.mpPaused) {
       if (ev === 'pause') {
         pauseGame();
       } else if (ev === 'camera') {
@@ -763,12 +958,13 @@ function handleEvents(events) {
         store.set('cam', S.camMode);
         toast('📷 ' + CAM_MODES[S.camMode], 1);
       } else if (ev === 'reset' && S.mode === 'race' && !S.player.finished) S.player.respawn();
-    } else if (S.mode === 'paused' || S.mode === 'results') {
+    } else if (S.mode === 'paused' || S.mode === 'results' || S.mpPaused) {
       const btns = overlayButtons();
+      if (!btns.length) continue;
       if (ev === 'up' || ev === 'nav-up') S.overlayFocus = (S.overlayFocus + btns.length - 1) % btns.length;
       else if (ev === 'down' || ev === 'nav-down') S.overlayFocus = (S.overlayFocus + 1) % btns.length;
       else if (ev === 'confirm') { doAction(btns[S.overlayFocus].dataset.action); continue; }
-      else if ((ev === 'pause' || ev === 'back') && S.mode === 'paused') { doAction('resume'); continue; }
+      else if ((ev === 'pause' || ev === 'back') && (S.mode === 'paused' || S.mpPaused)) { doAction('resume'); continue; }
       updateOverlayFocus();
     }
   }
@@ -776,7 +972,7 @@ function handleEvents(events) {
 
 // Leaving the app/tab mid-race pauses it
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { pauseGame(); sound.silence(); sound.rain(0); }
+  if (document.hidden) { if (!S.mpRace) pauseGame(); sound.silence(); sound.rain(0); }
 });
 
 // Android back button: pause → resume, results → menu, menu → exit
@@ -785,7 +981,8 @@ if (native) {
   App?.addListener('backButton', () => {
     if (S.mode === 'race' || S.mode === 'countdown') pauseGame();
     else if (S.mode === 'paused') doAction('resume');
-    else if (S.mode === 'results') goMenu();
+    else if (S.mode === 'results') S.mpRace ? mp?.returnToLobby() : goMenu();
+    else if (S.mode === 'mp') mp?.lobby ? mp.leave() : goMenu();
     else App.exitApp();
   });
   document.body.classList.add('native-app');
@@ -839,7 +1036,7 @@ function frame(now) {
     if (S.mode !== 'results') updateHud(dt);
     const p = S.player;
     sound.engine(p.forwardSpeed, p.spec.maxSpeed, S.mode === 'countdown' ? input.throttle : p.controls.throttle, p.slip, p.surface, S.mode !== 'results');
-  } else if (S.mode === 'menu' && S.player) {
+  } else if ((S.mode === 'menu' || S.mode === 'mp') && S.player) {
     S.player.syncModel(dt);
   }
   updateCamera(dt);
@@ -861,8 +1058,11 @@ S.loadedTrack = S.trackIdx;
 setupShowcase();
 refreshMenu();
 $('loading').classList.add('hidden');
+const joinCode = new URLSearchParams(location.search).get('join');
+if (joinCode) openMultiplayer(joinCode);
 window.__game = {
   S, TRACKS, Track, VEHICLES, renderer, camera, input,
+  get mp() { return mp; },
   // test hook: process one input frame (poll devices + handle events) without waiting for a render
   inputFrame(dt = 1 / 60) { input.poll(dt); handleEvents(input.consume()); },
   // test hook: skip the countdown and simulate `sec` seconds without rendering (autopilot drives the player)
