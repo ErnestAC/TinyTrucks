@@ -2,7 +2,14 @@ import * as THREE from 'three';
 
 export const GRAVITY = 24;
 // Grip multipliers for sealed road surfaces (loose ones — dirt, mud — depend on the vehicle).
-const ROAD_GRIP = { asphalt: 1, carpet: 1.08, sandrug: 1.02, foam: 1.04, linoleum: 0.8 };
+const ROAD_GRIP = { asphalt: 1, carpet: 1.08, sandrug: 1.02, foam: 1.04, linoleum: 0.8, garagefloor: 0.96 };
+// Loose surfaces: [grip base, grip per offroad, top-speed base, top-speed per offroad]
+const LOOSE = {
+  dirt: [0.66, 0.3, 0.74, 0.26],
+  mud: [0.56, 0.3, 0.64, 0.34],
+  snow: [0.56, 0.26, 0.86, 0.14],     // slippery for everyone, but you keep your speed
+  sandpack: [0.7, 0.28, 0.76, 0.24],
+};
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 /**
@@ -100,12 +107,13 @@ export class Car {
       grip = 0.6 + 0.35 * s.offroad;
       cap = 0.5 + 0.48 * s.offroad;
       drag = 0.9 - 0.6 * s.offroad;
-    } else if (road === 'dirt' || road === 'mud') {
-      // loose surfaces: off-road vehicles barely notice, road cars bog down
-      const mud = road === 'mud';
+    } else if (LOOSE[road]) {
+      // loose surfaces: off-road vehicles barely notice, road cars bog down / slide
+      const [g0, gk, c0, ck] = LOOSE[road];
       this.surface = road;
-      grip = (mud ? 0.56 : 0.66) + 0.3 * s.offroad;
-      cap = (mud ? 0.64 : 0.74) + (mud ? 0.34 : 0.26) * s.offroad;
+      grip = g0 + gk * s.offroad;
+      cap = c0 + ck * s.offroad;
+      if (s.ride < 0.1) { grip *= 0.86; cap *= 0.86; } // pan cars bottom out on loose ground
     } else {
       this.surface = road;
       grip = ROAD_GRIP[road] ?? 1;
@@ -315,33 +323,42 @@ export class Car {
   }
 }
 
-/** Resolve overlaps between cars (simple circles with mass-weighted impulses). */
-export function collideCars(cars, onHit) {
-  for (let i = 0; i < cars.length; i++) {
-    for (let j = i + 1; j < cars.length; j++) {
-      const a = cars[i], b = cars[j];
-      if (Math.abs(a.pos.y - b.pos.y) > 1.4) continue;
-      const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
-      const r = a.radius + b.radius;
-      const d2 = dx * dx + dz * dz;
-      if (d2 >= r * r || d2 < 1e-6) continue;
-      const d = Math.sqrt(d2);
-      const nx = dx / d, nz = dz / d;
-      const pen = r - d;
-      const wa = b.mass / (a.mass + b.mass), wb = a.mass / (a.mass + b.mass);
-      a.pos.x -= nx * pen * wa; a.pos.z -= nz * pen * wa;
-      b.pos.x += nx * pen * wb; b.pos.z += nz * pen * wb;
-      a.settle(); b.settle();
-      const rv = (b.vel.x - a.vel.x) * nx + (b.vel.z - a.vel.z) * nz;
-      if (rv < 0) {
-        const jImp = (-(1 + 0.4) * rv) / (1 / a.mass + 1 / b.mass);
-        a.vel.x -= (jImp / a.mass) * nx; a.vel.z -= (jImp / a.mass) * nz;
-        b.vel.x += (jImp / b.mass) * nx; b.vel.z += (jImp / b.mass) * nz;
-        // a little spin from glancing blows
-        a.yawRate += (Math.random() - 0.5) * jImp * 0.08;
-        b.yawRate += (Math.random() - 0.5) * jImp * 0.08;
-        if (-rv > 3) onHit && onHit(a, b, -rv);
-      }
+/**
+ * Resolve one pair of overlapping cars with mass-weighted impulses.
+ * With `onlyA` (multiplayer: b is another player's car, simulated on their device) only `a` reacts.
+ */
+function collidePair(a, b, onHit, onlyA = false) {
+  if (Math.abs(a.pos.y - b.pos.y) > 1.4) return;
+  const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+  const r = a.radius + b.radius;
+  const d2 = dx * dx + dz * dz;
+  if (d2 >= r * r || d2 < 1e-6) return;
+  const d = Math.sqrt(d2);
+  const nx = dx / d, nz = dz / d;
+  const pen = r - d;
+  const wa = onlyA ? 1 : b.mass / (a.mass + b.mass), wb = a.mass / (a.mass + b.mass);
+  a.pos.x -= nx * pen * wa; a.pos.z -= nz * pen * wa;
+  a.settle();
+  if (!onlyA) { b.pos.x += nx * pen * wb; b.pos.z += nz * pen * wb; b.settle(); }
+  const rv = (b.vel.x - a.vel.x) * nx + (b.vel.z - a.vel.z) * nz;
+  if (rv < 0) {
+    const jImp = (-(1 + 0.4) * rv) / (1 / a.mass + 1 / b.mass);
+    a.vel.x -= (jImp / a.mass) * nx; a.vel.z -= (jImp / a.mass) * nz;
+    a.yawRate += (Math.random() - 0.5) * jImp * 0.08; // a little spin from glancing blows
+    if (!onlyA) {
+      b.vel.x += (jImp / b.mass) * nx; b.vel.z += (jImp / b.mass) * nz;
+      b.yawRate += (Math.random() - 0.5) * jImp * 0.08;
     }
+    if (-rv > 3) onHit && onHit(a, b, -rv);
   }
+}
+
+/** Resolve overlaps between locally simulated cars. */
+export function collideCars(cars, onHit) {
+  for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) collidePair(cars[i], cars[j], onHit);
+}
+
+/** Bump local cars against remote players' cars (only the local car is moved). */
+export function collideRemote(locals, remotes, onHit) {
+  for (const a of locals) for (const b of remotes) collidePair(a, b, onHit, true);
 }

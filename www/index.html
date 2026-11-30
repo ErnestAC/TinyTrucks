@@ -73,6 +73,7 @@
     </section>
 
     <button type="button" id="btn-start" class="big focusable">START RACE</button>
+    <button type="button" id="btn-mp" class="big alt focusable">MULTIPLAYER</button>
     <div id="pad-status">🎮 No controller detected — press any button on your gamepad / joystick</div>
     <div class="help">
       <b>Keyboard:</b> W/S or ↑/↓ throttle &amp; brake · A/D or ←/→ steer · Space handbrake · C camera · R reset · Esc pause<br>
@@ -83,15 +84,67 @@
   <div id="pause" class="screen hidden">
     <h1>PAUSED</h1>
     <button type="button" class="big focusable" data-action="resume">RESUME</button>
-    <button type="button" class="big focusable" data-action="restart">RESTART</button>
-    <button type="button" class="big focusable" data-action="menu">MAIN MENU</button>
+    <button type="button" class="big focusable sp-only" data-action="restart">RESTART</button>
+    <button type="button" class="big focusable sp-only" data-action="menu">MAIN MENU</button>
+    <button type="button" class="big focusable mp-only" data-action="leave">LEAVE RACE</button>
+    <p class="mp-only pause-note">The race keeps going while this is open.</p>
   </div>
 
   <div id="results" class="screen hidden">
     <h1>RESULTS</h1>
     <table id="results-table"><tr><th>Results</th></tr></table>
-    <button type="button" class="big focusable" data-action="restart">RACE AGAIN</button>
-    <button type="button" class="big focusable" data-action="menu">MAIN MENU</button>
+    <button type="button" class="big focusable sp-only" data-action="restart">RACE AGAIN</button>
+    <button type="button" class="big focusable sp-only" data-action="menu">MAIN MENU</button>
+    <button type="button" class="big focusable mp-only" data-action="lobby">BACK TO LOBBY</button>
+  </div>
+
+  <div id="mp" class="screen hidden">
+    <h1>MULTI<span>PLAYER</span></h1>
+    <div id="mp-connect">
+      <label class="mp-field">Your name <input id="mp-name" maxlength="16" autocomplete="nickname" spellcheck="false"></label>
+      <div class="mp-choices">
+        <button type="button" id="mp-create" class="big">CREATE LOBBY</button>
+        <div class="mp-join">
+          <input id="mp-code" maxlength="6" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code">
+          <button type="button" id="mp-join" class="big">JOIN</button>
+        </div>
+      </div>
+      <p id="mp-status" role="status"></p>
+      <p class="help">Players connect directly to each other. The free PeerJS service (peerjs.com) only introduces players; the lobby runs on the host's device.</p>
+      <button type="button" id="mp-back" class="big alt">BACK</button>
+    </div>
+    <div id="mp-lobby" class="hidden">
+      <div class="mp-head">
+        <div class="mp-room">ROOM <b id="mp-room"></b></div>
+        <button type="button" id="mp-copy">Copy invite link</button>
+        <button type="button" id="mp-leave">Leave lobby</button>
+      </div>
+      <div class="mp-cols">
+        <div class="mp-col">
+          <h2>Race</h2>
+          <select id="mp-race" aria-label="Preset race"></select>
+          <div id="mp-race-note" class="note"></div>
+          <h2>Players <span id="mp-count"></span></h2>
+          <ul id="mp-players"></ul>
+        </div>
+        <div class="mp-col">
+          <h2>Chat</h2>
+          <div id="mp-chat" aria-live="polite"></div>
+          <form id="mp-chat-form" autocomplete="off">
+            <input id="mp-chat-input" maxlength="200" placeholder="Say something…" aria-label="Chat message">
+            <button type="submit">Send</button>
+          </form>
+        </div>
+      </div>
+      <h2>Your ride</h2>
+      <div id="mp-rides" class="card-row small"></div>
+      <div id="mp-ride-note" class="note"></div>
+      <div class="mp-actions">
+        <button type="button" id="mp-ready" class="big">READY</button>
+        <button type="button" id="mp-start" class="big">START RACE</button>
+      </div>
+      <div id="mp-hint" class="note"></div>
+    </div>
   </div>
 
   <div id="loading" class="screen"><h1>LOADING…</h1></div>

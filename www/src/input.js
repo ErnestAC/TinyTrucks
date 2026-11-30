@@ -21,6 +21,9 @@ export class Input {
     this.onPadChange = null;
 
     addEventListener('keydown', (e) => {
+      // Typing in a text field (player name, chat) must not drive the car or trigger menu actions
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
       this.keys.add(e.code);
       this.lastDevice = 'keyboard';

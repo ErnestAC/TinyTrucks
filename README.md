@@ -1,6 +1,6 @@
 # Tiny Trucks
 
-3D radio-controlled car racing, in the browser and as an Android app. Three.js, no build step, no asset files: every model, texture and sound is generated in code. Three.js is vendored in `vendor/`, so the game makes no network requests.
+3D radio-controlled car racing, in the browser and as an Android app, solo against AI or online with friends. Three.js, no build step, no asset files: every model, texture and sound is generated in code. Libraries are vendored in `vendor/`, so single-player makes no network requests. Multiplayer connects only when you open it (see below).
 
 ## Web
 
@@ -38,6 +38,32 @@ The app version comes from `package.json` (`1.2.3` becomes versionName `1.2.3` a
 
 One design is used for the web version and the app. `tools/make-icon-svgs.js` writes the SVG sources to `assets/icon/`: the full icon, a round variant, and the Android adaptive-icon foreground and background layers (the foreground keeps the truck inside the 66% safe zone). The PNGs in `icons/` (favicon, apple-touch, PWA 192/512 and maskable) and in `android/app/src/main/res/mipmap-*` are rendered from those SVGs.
 
+## Multiplayer
+
+Up to 8 players race each other peer-to-peer, with no game server to run:
+
+1. One player chooses **Multiplayer → Create lobby** and shares the 5-character room code. On the web, **Copy invite link** gives a link that opens the game with the code filled in.
+2. The others enter the code and **Join**.
+3. In the lobby, the host picks a **preset race**: any track at 3, 4 or 5 laps.
+4. Everyone picks a ride. If two players pick the same ride, the later one gets a different paint job automatically.
+5. Players chat and press **Ready**; the host presses **Start race**.
+
+After the race everyone returns to the lobby for the next one.
+
+**How it works:**
+
+- **Host as server:** the host's game runs the lobby: the player list, ride colours, chat relay and race start. Every player simulates their own car and sends its state about 20 times a second; the host relays it to everyone.
+- **What you see of other cars:** they're drawn ~100 ms in the past and interpolated, so they move smoothly. You bump into them, but only your own car reacts to the hit.
+- **Results:** finish times are shared, so every player sees the same results table.
+- **Pause:** pausing in a multiplayer race only covers your screen; the race keeps going.
+
+**Network and privacy:**
+
+- **What connects, and when:** opening Multiplayer loads `vendor/peerjs` and contacts the free [PeerJS](https://peerjs.com) broker (`0.peerjs.com`), which only introduces players to each other. Game data then goes directly between browsers over WebRTC. On networks where a direct path isn't possible, it goes through PeerJS's public TURN relay.
+- **What other players see:** your chosen name and your WebRTC connection details (including your IP address), as with any peer-to-peer connection.
+- **Self-hosted broker:** add `?peerhost=your.host[:port]` to the URL to use your own PeerJS server instead.
+- **Limits:** chat is plain text only (no HTML is ever rendered from other players), up to 200 characters, rate-limited to 5 messages per 3 seconds.
+
 ## Controls
 
 | Action | Keyboard | Gamepad (standard) | Generic joystick |
@@ -70,6 +96,9 @@ Cameras: chase, far chase, bumper, and **driver's stand**, a fixed spot beside t
 | Gravel King | Rally car | Balanced, decent on dirt |
 | Dust Hauler | Short course truck | Planted on dirt, bouncy |
 | Big Stomp | Monster truck | Slowest, but ignores rough ground and shoves other cars around |
+| Apex F1 | Formula pan car | Fastest on smooth surfaces; bottoms out and bogs down on loose ground |
+| Rattler ST | Stadium truck | Big-wheel all-rounder, within a few percent of the best on dirt, sand and snow |
+| Trail Goat | Rock crawler | Slow on tarmac, but sure-footed and near the front in mud, snow and sand |
 
 **Tracks**
 
@@ -83,6 +112,9 @@ Cameras: chase, far chase, bumper, and **driver's stand**, a fixed spot beside t
 | Playroom Jungle | Foam mats on puzzle tiles | Crosses over itself on a toy-block bridge; potted jungle plants, palms, plush elephant; toy-brick barriers |
 | Planter Mud Storm | Mud inside a giant planter | Rain, lightning and thunder; puddles that cut grip and throw spray; seedlings, tomato plants, watering can; pebble barriers |
 | Kitchen Tile Sprint | Slippery linoleum | Fast and drifty, through table and chair legs past fallen fruit; soup-can barriers |
+| Garage Workshop | Epoxy floor | Oil-drum barriers, workbench, red tool chests, giant tyre stacks, cones and oil stains; a plank jump |
+| Winter Patio | Packed snow | Falling snow, snowmen, snowy pines, a frozen pond; snow-bank barriers; slippery for everyone |
+| Sandcastle Beach | Packed sand | The sea and surf, sandcastles, umbrellas, palms and beach balls; dune jumps and ripples; buoy barriers |
 
 Best laps are saved per track and vehicle in localStorage.
 
@@ -90,10 +122,12 @@ Best laps are saved per track and vehicle in localStorage.
 
 | File | What it does |
 |---|---|
-| `src/main.js` | Game flow, menus (mouse and gamepad), race and lap logic, cameras, HUD and minimap |
+| `src/main.js` | Game flow, menus (mouse and gamepad), race and lap logic, multiplayer races (remote-car interpolation), cameras, HUD and minimap |
+| `src/multiplayer.js` | Lobby: protocol, host-authoritative state, ride colours, chat, preset races, and the lobby screen |
+| `src/net.js` | Peer-to-peer transport (PeerJS): room codes, host/join, send/broadcast |
 | `src/physics.js` | Arcade vehicle model (fixed 120 Hz) and car-to-car collisions |
 | `src/tracks.js` | Track definitions and spline sampling, projecting a point onto the track, track meshes, outdoor scenery |
-| `src/scenery.js` | Indoor scenery: room shell, furniture, plush toys, plants and props |
+| `src/scenery.js` | Themed scenery: room shell, furniture, plush toys, plants, workshop, winter and beach props |
 | `src/vehicles.js` | Vehicle specs and procedural models: rounded lathe tyres, spoked rims, exposed suspension with coil springs, race-number decals. Parts are merged per material with vertex colours, so a car is about 15 draw calls |
 | `src/ai.js` | AI drivers |
 | `src/input.js` | Keyboard, Gamepad API and touch, merged into one control state plus menu events |
@@ -106,7 +140,7 @@ Best laps are saved per track and vehicle in localStorage.
 
 - **Grip and drifting:** each car's sideways velocity decays at its `grip` rate. A low rate, or the handbrake, lets the car slide.
 - **Steering:** yaw rate follows a bicycle model, capped by a tyre limit `(12 + grip) × surface`. Asking for more than the limit makes the car understeer.
-- **Surfaces:** sealed roads have fixed grip (`ROAD_GRIP` in `physics.js`; linoleum is slippery). Loose surfaces (dirt, mud) and the verges reduce grip and top speed according to the car's `offroad` rating. Puddles cut grip further.
+- **Surfaces:** sealed roads have fixed grip (`ROAD_GRIP` in `physics.js`; linoleum is slippery). Loose surfaces (`LOOSE`: dirt, mud, snow, packed sand) and the verges reduce grip and top speed according to the car's `offroad` rating. Very low cars (pan cars) take an extra penalty on loose ground. Puddles cut grip further.
 - **Jumps:** cars ride the track's height profile. They leave the ground only when they are moving upward relative to the surface faster than 3.5 m/s, which happens at kicker lips.
 - **Multi-level tracks:** each car searches for its nearest track point only around its previous position. That is what lets the figure-8 pass under its own bridge.
 
@@ -118,8 +152,8 @@ Append an entry to `TRACKS` in [src/tracks.js](src/tracks.js) with:
 - **Width and surfaces:** road width plus `road`, `vergeTex` and `ground` textures.
 - **Look:** a barrier type, a scenery set and lighting.
 - **Features:** optional `features` (`kicker`, `tabletop`, `whoops`, `puddle`).
-- **Optional:** `indoor: true` (closer fog), `weather: 'storm'`, `skirt` (texture for ramp sides), `pillarColors` (bridge pillars).
+- **Optional:** `indoor: true` (closer fog), `weather: 'storm' | 'snow'`, `skirt` (texture for ramp sides), `pillarColors` (bridge pillars).
 
-For a new indoor theme, add a function to `SCENERY` in [src/scenery.js](src/scenery.js) and name it in the track's `scenery` field.
+New tracks appear in the multiplayer preset list automatically. For a new theme, add a function to `SCENERY` in [src/scenery.js](src/scenery.js) and name it in the track's `scenery` field.
 
 To check a new layout, run `new Track(def).selfCheck()` in the console. It reports whether any two parts of the track at the same height are closer than the track's width.

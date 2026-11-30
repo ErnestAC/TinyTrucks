@@ -123,8 +123,10 @@ export class SkidMarks {
 // Rain: streaks in a box that travels with the camera (wrapped, so it never runs out).
 // ---------------------------------------------------------------------------
 export class Rain {
-  constructor(scene, count = 1800) {
+  /** opts: fall speed, streak length, wind, colour/opacity, sway (side-to-side drift, for snow). */
+  constructor(scene, count = 1800, { fall = 38, len = 1.1, wind = { x: 4, z: 2 }, color = 0xb8c8dc, opacity = 0.45, sway = 0 } = {}) {
     this.n = count;
+    this.fall = fall; this.len = len; this.sway = sway; this.t = 0;
     this.size = { x: 70, y: 40, z: 70 };
     this.drops = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
@@ -135,20 +137,21 @@ export class Rain {
     this.pos = new Float32Array(count * 6);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
-    this.lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xb8c8dc, transparent: true, opacity: 0.45, depthWrite: false }));
+    this.lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
     this.lines.frustumCulled = false;
-    this.wind = { x: 4, z: 2 };
+    this.wind = wind;
     scene.add(this.lines);
     this.scene = scene;
   }
 
   update(dt, cam) {
-    const { x: sx, y: sy, z: sz } = this.size, fall = 38;
+    const { x: sx, y: sy, z: sz } = this.size, fall = this.fall, len = this.len;
+    this.t += dt;
     const d = this.drops, p = this.pos;
     const wrap = (v, size) => ((((v + size / 2) % size) + size) % size) - size / 2;
     for (let i = 0; i < this.n; i++) {
       const k = i * 3;
-      d[k] += this.wind.x * dt;
+      d[k] += (this.wind.x + (this.sway ? Math.sin(this.t * 1.3 + i) * this.sway : 0)) * dt;
       d[k + 2] += this.wind.z * dt;
       d[k + 1] -= fall * dt;
       if (d[k + 1] < 0) d[k + 1] += sy;
@@ -157,7 +160,7 @@ export class Rain {
       const y = cam.y - 12 + d[k + 1];
       const o = i * 6;
       p[o] = x; p[o + 1] = y; p[o + 2] = z;
-      p[o + 3] = x - this.wind.x * 0.03; p[o + 4] = y + 1.1; p[o + 5] = z - this.wind.z * 0.03;
+      p[o + 3] = x - this.wind.x * 0.03 * len; p[o + 4] = y + len; p[o + 5] = z - this.wind.z * 0.03 * len;
     }
     this.lines.geometry.attributes.position.needsUpdate = true;
   }
@@ -222,7 +225,7 @@ export class Sound {
     this.oscB.frequency.setTargetAtTime(f * 0.501, t, 0.05);
     this.filter.frequency.setTargetAtTime(600 + r * 2600 + throttle * 600, t, 0.05);
     this.motorGain.gain.setTargetAtTime(active && !this.muted ? 0.05 + throttle * 0.07 + r * 0.05 : 0, t, 0.08);
-    const rough = ['dirt', 'verge', 'mud', 'puddle'].includes(surface) ? 0.5 : 0;
+    const rough = ['dirt', 'verge', 'mud', 'puddle', 'snow', 'sandpack'].includes(surface) ? 0.5 : 0;
     const ng = active && !this.muted ? Math.min(0.25, slip * 0.025 + rough * r * 0.15) : 0;
     this.noiseGain.gain.setTargetAtTime(ng, t, 0.06);
     this.noiseFilter.frequency.setTargetAtTime(rough ? 500 : 1400, t, 0.1);

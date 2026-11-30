@@ -119,3 +119,56 @@ button.big:active { transform: translateY(3px); box-shadow: 0 2px 0 #a35a00; }
   #hud-speed { right: 50%; }
   #stick { left: max(18px, calc(var(--safe-area-inset-left, env(safe-area-inset-left)) + 8px)); }
 }
+
+/* ---------- Multiplayer ---------- */
+button.big.alt { background: linear-gradient(#5d8bff, #3a5bd9); color: #fff; box-shadow: 0 5px 0 #233a8f; }
+button.big:disabled { filter: grayscale(0.8); opacity: 0.55; cursor: not-allowed; }
+.mp-only { display: none !important; }
+body.mp .mp-only { display: block !important; }
+body.mp .sp-only { display: none !important; }
+.pause-note { opacity: .7; font-size: 13px; }
+#mp-connect { display: flex; flex-direction: column; align-items: center; gap: 14px; width: min(640px, 100%); }
+.mp-field { font-size: 14px; letter-spacing: 1px; }
+#mp input { font: inherit; font-size: 16px; background: #1c2433; color: #fff; border: 2px solid #3a4560; border-radius: 8px; padding: 8px 12px; }
+#mp input:focus { outline: none; border-color: #4fc3ff; }
+#mp-name { margin-left: 8px; width: 210px; }
+.mp-choices { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; align-items: center; }
+.mp-join { display: flex; gap: 8px; align-items: center; }
+.mp-join button.big { min-width: 0; padding: 14px 26px; }
+#mp-code { width: 130px; text-transform: uppercase; letter-spacing: 4px; text-align: center; font-weight: bold; }
+#mp-status { min-height: 20px; margin: 0; color: #9fd6ff; }
+#mp-status.error { color: #ff8a80; }
+#mp-lobby { width: min(1100px, 100%); display: flex; flex-direction: column; gap: 8px; }
+.mp-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; }
+.mp-room { font-size: 20px; letter-spacing: 3px; margin-right: 8px; }
+.mp-room b { color: #ffcc00; font-size: 28px; letter-spacing: 6px; margin-left: 6px; }
+.mp-head button, #mp-chat-form button { font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 8px; border: 2px solid #3a4560; background: #1c2433; color: #fff; cursor: pointer; }
+.mp-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.mp-col { background: #0006; border-radius: 12px; padding: 10px 14px; min-width: 0; }
+.mp-col h2 { text-align: left; }
+#mp-race { width: 100%; margin: 0; }
+.note { font-size: 12px; opacity: .75; min-height: 16px; margin-top: 4px; text-align: center; }
+.mp-col .note { text-align: left; }
+#mp-players { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+#mp-players li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; grid-template-areas: 'sw name badges' 'sw ride badges'; column-gap: 8px; align-items: center; background: #1c2433; border-radius: 8px; padding: 6px 10px; }
+#mp-players .swatch { grid-area: sw; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff8; }
+#mp-players .pname { grid-area: name; font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mp-players .pride { grid-area: ride; font-size: 12px; opacity: .7; }
+#mp-players .badges { grid-area: badges; display: flex; gap: 4px; }
+#mp-players .badges b { font-size: 10px; letter-spacing: 1px; padding: 2px 6px; border-radius: 4px; background: #3a4560; }
+#mp-players .badges b.host { background: #ffcc00; color: #1a1200; }
+#mp-players .badges b.ready { background: #2e7d32; }
+#mp-players .badges b.racing { background: #c62828; }
+#mp-players .badges b.you { background: #4fc3ff; color: #0b1a24; }
+#mp-chat { height: 190px; overflow-y: auto; background: #0b0f17aa; border-radius: 8px; padding: 8px 10px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+#mp-chat .sys { opacity: .65; font-style: italic; font-size: 13px; }
+#mp-chat-form { display: flex; gap: 8px; margin-top: 8px; }
+#mp-chat-input { flex: 1; min-width: 0; }
+.card-row.small .card { width: 118px; padding: 6px; }
+.card-row.small .card canvas { height: 66px; }
+.card-row.small .card .name { font-size: 12px; }
+.mp-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+@media (max-width: 640px), (max-height: 500px) {
+  #mp-chat { height: 130px; }
+  .mp-room b { font-size: 22px; }
+}

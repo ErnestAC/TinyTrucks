@@ -177,6 +177,37 @@ export const TEX = {
     g.strokeStyle = '#9a978d'; g.lineWidth = 4;
     for (let i = 0; i <= n; i++) { g.beginPath(); g.moveTo(i * t, 0); g.lineTo(i * t, s); g.moveTo(0, i * t); g.lineTo(s, i * t); g.stroke(); }
   }),
+  garagefloor: () => canvasTex('garagefloor', 512, (g, s, r) => {
+    // grey epoxy floor with oil stains and a painted lane line
+    noise(g, s, r, '#7d8590', 0.12, 40000, 1.5);
+    blotches(g, s, r, 'rgba(20,18,15,0.35)', 8, 18, 55);
+    blotches(g, s, r, 'rgba(255,255,255,0.06)', 12, 30, 90);
+    g.fillStyle = 'rgba(255,204,0,0.55)';
+    for (let y = 0; y < s; y += 64) g.fillRect(s / 2 - 4, y, 8, 34);
+  }),
+  snow: () => canvasTex('snow', 512, (g, s, r) => {
+    // packed, rutted snow
+    // darker, icy blue-grey so the racing line stands out against the fresh snow around it
+    noise(g, s, r, '#a9bccf', 0.14, 30000, 2);
+    blotches(g, s, r, 'rgba(90,115,145,0.22)', 22, 15, 60);
+    blotches(g, s, r, 'rgba(255,255,255,0.18)', 16, 10, 40);
+    g.strokeStyle = 'rgba(80,100,128,0.4)'; g.lineWidth = 12;
+    for (const x of [s * 0.3, s * 0.7]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, s); g.stroke(); }
+  }),
+  snowfield: () => canvasTex('snowfield', 512, (g, s, r) => {
+    noise(g, s, r, '#f4f7fb', 0.08, 25000, 2.5);
+    blotches(g, s, r, 'rgba(170,190,215,0.16)', 26, 25, 90);
+    for (let i = 0; i < 400; i++) { g.fillStyle = 'rgba(255,255,255,0.9)'; g.fillRect(r() * s, r() * s, 1.5, 1.5); }
+  }),
+  sandpack: () => canvasTex('sandpack', 512, (g, s, r) => {
+    // damp, packed sand with tyre ruts and ripples
+    noise(g, s, r, '#b8925a', 0.22, 30000, 2.5);
+    blotches(g, s, r, 'rgba(90,60,25,0.2)', 24, 18, 60);
+    g.strokeStyle = 'rgba(120,85,40,0.18)'; g.lineWidth = 3;
+    for (let y = 8; y < s; y += 22) { g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= s; x += 32) g.lineTo(x, y + Math.sin(x * 0.05 + y) * 4); g.stroke(); }
+    g.strokeStyle = 'rgba(80,55,25,0.25)'; g.lineWidth = 14;
+    for (const x of [s * 0.3, s * 0.7]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, s); g.stroke(); }
+  }),
   curb: () => canvasTex('curb', 64, (g, s) => {
     g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, s, s);
     g.fillStyle = '#d32f2f'; g.fillRect(0, 0, s, s / 2);
