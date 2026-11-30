@@ -24,7 +24,14 @@ npm run android:build      # copies the game into www/, syncs it, builds a debug
 npm run android:install    # installs on a USB-connected phone (adb) and launches it
 ```
 
-Run `npm run android:build` after any change to the game; Android Studio can open `android/` too. The debug APK is at `android/app/build/outputs/apk/debug/app-debug.apk`. A Play Store release needs a signing key, which isn't set up yet.
+Run `npm run android:build` after any change to the game; Android Studio can open `android/` too.
+
+**Internal test builds:** `npm run android:dist` builds the APK and packages it in `dist/android/` for a local app store:
+- `tiny-trucks-<version>-debug.apk` and its `.sha256` checksum
+- `metadata.json`: package name, version, SDK levels, size and hash, read from the APK itself
+- `icon-512.png` for the store listing
+
+The app version comes from `package.json` (`1.2.3` becomes versionName `1.2.3` and versionCode `10203`). Bump it before publishing an update so devices see the new build as newer. `dist/` is gitignored. The debug APK is at `android/app/build/outputs/apk/debug/app-debug.apk`. A Play Store release needs a signing key, which isn't set up yet.
 
 ## Icon
 

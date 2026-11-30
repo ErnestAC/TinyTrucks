@@ -9,7 +9,8 @@
     "icons": "node tools/make-icon-svgs.js",
     "android:sync": "npm run build:web && npx cap sync android",
     "android:build": "npm run android:sync && cd android && ./gradlew assembleDebug",
-    "android:install": "adb install -r android/app/build/outputs/apk/debug/app-debug.apk && adb shell am start -n com.tinytrucks.game/.MainActivity"
+    "android:install": "adb install -r android/app/build/outputs/apk/debug/app-debug.apk && adb shell am start -n com.tinytrucks.game/.MainActivity",
+    "android:dist": "npm run android:build && node tools/dist-android.js"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
