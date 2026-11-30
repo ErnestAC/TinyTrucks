@@ -565,6 +565,195 @@ Object.assign(SCENERY, {
   },
 });
 
+Object.assign(SCENERY, {
+  rooftop(t, group, R) {
+    // We're on a skyscraper roof at night: parapet, rooftop kit, a neon billboard, and the city below.
+    const b = t.bounds();
+    const pad = 22, x0 = b.minX - pad, x1 = b.maxX + pad, z0 = b.minZ - pad, z1 = b.maxZ + pad;
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    const concrete = std(0x5a5f6b, { roughness: 0.9 });
+    const parapet = [];
+    parapet.push({ x: cx, y: 1.5, z: z0, sx: x1 - x0 + 3, sy: 3, sz: 1.5 }, { x: cx, y: 1.5, z: z1, sx: x1 - x0 + 3, sy: 3, sz: 1.5 });
+    parapet.push({ x: x0, y: 1.5, z: cz, sx: 1.5, sy: 3, sz: z1 - z0 }, { x: x1, y: 1.5, z: cz, sx: 1.5, sy: 3, sz: z1 - z0 });
+    inst(group, new THREE.BoxGeometry(1, 1, 1), concrete, parapet);
+    // the roof ends at the parapet: drop the surroundings away into the night (a dark void under the city)
+    // the roof slab: its top is the floor around the track; its sides drop away to the street
+    const roofTex = tex('concrete', (x1 - x0) / 10, (z1 - z0) / 10, { roughness: 0.95 });
+    const drop = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + 3, 400, z1 - z0 + 3), [concrete, concrete, roofTex, concrete, concrete, concrete]);
+    drop.position.set(cx, -200.06, cz);
+    drop.receiveShadow = true;
+    group.add(drop);
+    // City below and around: buildings whose roofs are mostly below ours, windows lit
+    const win = t._windowTexture();
+    const bm = new THREE.MeshStandardMaterial({ map: win, emissiveMap: win, emissive: 0xffd28a, emissiveIntensity: 1.4, roughness: 0.8 });
+    const blds = [];
+    for (let k = 0; k < 70; k++) {
+      const a = (k / 70) * Math.PI * 2 + R() * 0.05, d = 130 + R() * 190, h = 60 + R() * 140, top = -40 + R() * (k % 5 === 0 ? 90 : 35);
+      blds.push({ x: cx + Math.cos(a) * d, y: top - h / 2, z: cz + Math.sin(a) * d, sx: 18 + R() * 22, sy: h, sz: 18 + R() * 22, ry: R() });
+    }
+    inst(group, new THREE.BoxGeometry(1, 1, 1), bm, blds, false);
+    // a few tower-top aircraft warning lights
+    const beacons = blds.filter((_, k) => k % 5 === 0).map((bd) => ({ x: bd.x, y: bd.y + bd.sy / 2 + 1, z: bd.z }));
+    inst(group, new THREE.SphereGeometry(0.9, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2a2a, toneMapped: false }), beacons, false);
+    const place = placer(t, R);
+    // AC units with fans, a water tower, an antenna mast, a helipad
+    const ac = [], fans = [];
+    for (let i = 0; i < 6; i++) { const p = place(6, 4, 2); if (!p) break; ac.push({ x: p.x, y: 3, z: p.z, ry: R() * 3 }); fans.push({ x: p.x, y: 6.05, z: p.z }); }
+    inst(group, new THREE.BoxGeometry(9, 6, 7), std(0x9aa3ad, { metalness: 0.5, roughness: 0.5 }), ac);
+    inst(group, new THREE.CylinderGeometry(2.6, 2.6, 0.2, 18), std(0x2a2f36, { metalness: 0.6 }), fans, false);
+    const pw = place(9, 4, 2);
+    if (pw) {
+      const tower = new THREE.Group(), wood = std(0x6d4c3a);
+      for (const [x, z] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) tower.add(mesh(new THREE.CylinderGeometry(0.4, 0.4, 14, 6), std(0x333333), x, 7, z));
+      tower.add(mesh(new THREE.CylinderGeometry(6, 6, 11, 20), wood, 0, 19.5, 0));
+      tower.add(mesh(new THREE.ConeGeometry(6.6, 4, 20), wood, 0, 27, 0));
+      tower.position.set(pw.x, 0, pw.z);
+      group.add(tower);
+    }
+    const pm = place(3, 2, 1);
+    if (pm) {
+      group.add(mesh(new THREE.CylinderGeometry(0.35, 0.6, 40, 6), std(0xb0b6bd, { metalness: 0.7 }), pm.x, 20, pm.z));
+      group.add(mesh(new THREE.SphereGeometry(0.8, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2a2a, toneMapped: false }), pm.x, 40.5, pm.z));
+    }
+    const ph = place(15, 2, 2);
+    if (ph) {
+      const pad2 = mesh(new THREE.CircleGeometry(14, 36), std(0x2b2f38, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), ph.x, -0.04, ph.z);
+      pad2.rotation.x = -Math.PI / 2; group.add(pad2);
+      const ring = mesh(new THREE.TorusGeometry(11.5, 0.5, 4, 40), new THREE.MeshBasicMaterial({ color: 0xffd600, toneMapped: false }), ph.x, 0, ph.z);
+      ring.rotation.x = Math.PI / 2; group.add(ring);
+      const h = new THREE.Group();
+      for (const x of [-3, 3]) h.add(mesh(new THREE.BoxGeometry(1.4, 0.1, 9), new THREE.MeshBasicMaterial({ color: 0xffffff }), x, 0.02, 0));
+      h.add(mesh(new THREE.BoxGeometry(6, 0.1, 1.4), new THREE.MeshBasicMaterial({ color: 0xffffff }), 0, 0.02, 0));
+      h.position.set(ph.x, 0, ph.z); group.add(h);
+    }
+    // Neon billboard on the far parapet
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(70, 12), new THREE.MeshBasicMaterial({ map: textTex('TINY TRUCKS', '#0a0618', '#ff3df0'), toneMapped: false }));
+    sign.position.set(cx, 16, z1 + 1);
+    sign.rotation.y = Math.PI;
+    group.add(sign);
+    for (const x of [-30, 30]) group.add(mesh(new THREE.BoxGeometry(1.2, 22, 1.2), std(0x30343c, { metalness: 0.6 }), cx + x, 8, z1 + 1.5));
+  },
+
+  construction(t, group, R) {
+    const place = placer(t, R);
+    const yellow = std(0xf9a825, { roughness: 0.55 }), dark = std(0x2b2b2b, { roughness: 0.8 });
+    // Giant excavator: tracks, cab, boom + arm + bucket
+    const pe = place(22, 22, 3);
+    if (pe) {
+      const ex = new THREE.Group();
+      for (const z of [-8, 8]) ex.add(mesh(new THREE.BoxGeometry(34, 7, 6), dark, 0, 3.5, z));
+      const top = new THREE.Group();
+      top.add(mesh(new THREE.BoxGeometry(24, 9, 18), yellow, -2, 11.5, 0));
+      top.add(mesh(new THREE.BoxGeometry(9, 10, 8), yellow, 6, 21, -5));
+      top.add(mesh(new THREE.BoxGeometry(8.5, 7, 7.6), std(0x24406e, { roughness: 0.1, metalness: 0.6 }), 6.4, 22, -5));
+      const boom = mesh(new THREE.BoxGeometry(30, 4, 3.5), yellow, 22, 26, 3); boom.rotation.z = 0.55; top.add(boom);
+      const arm = mesh(new THREE.BoxGeometry(22, 3, 3), yellow, 40, 22, 3); arm.rotation.z = -1.05; top.add(arm);
+      const bucket = mesh(new THREE.BoxGeometry(7, 6, 8), dark, 45, 8, 3); bucket.rotation.z = 0.4; top.add(bucket);
+      top.rotation.y = R() * 6;
+      ex.add(top);
+      ex.position.set(pe.x, 0, pe.z); ex.rotation.y = R() * 6;
+      group.add(ex);
+    }
+    // Dump truck
+    const pd = place(20, 22, 3);
+    if (pd) {
+      const dt = new THREE.Group();
+      dt.add(mesh(new THREE.BoxGeometry(30, 4, 14), dark, 0, 9, 0));
+      dt.add(mesh(new THREE.BoxGeometry(10, 12, 14), yellow, 11, 17, 0));
+      dt.add(mesh(new THREE.BoxGeometry(9.5, 5, 13.6), std(0x24406e, { roughness: 0.1, metalness: 0.6 }), 11.4, 20, 0));
+      const bed = mesh(new THREE.BoxGeometry(20, 9, 15), yellow, -5, 16, 0); bed.rotation.z = 0.08; dt.add(bed);
+      dt.add(mesh(new THREE.SphereGeometry(6, 10, 8).scale(1.4, 0.6, 1), std(0xa08058, { flatShading: true }), -5, 21, 0)); // load of dirt
+      for (const x of [-10, 10]) for (const z of [-8, 8]) { const w = mesh(new THREE.TorusGeometry(4.2, 2.2, 10, 20), dark, x, 6.4, z); dt.add(w); }
+      dt.position.set(pd.x, 0, pd.z); dt.rotation.y = R() * 6;
+      group.add(dt);
+    }
+    // Pipe stacks, sand & gravel piles, I-beams, a portable toilet, cones, safety fence
+    const pipes = [];
+    for (let i = 0; i < 3; i++) {
+      const p = place(12, 14, 2);
+      if (!p) break;
+      const ry = R() * 3;
+      for (let k = 0; k < 3; k++) pipes.push({ x: p.x + Math.cos(ry) * (k - 1) * 7.6, y: 3.6, z: p.z - Math.sin(ry) * (k - 1) * 7.6, rx: Math.PI / 2, ry });
+      pipes.push({ x: p.x + Math.cos(ry) * -3.8, y: 10.4, z: p.z - Math.sin(ry) * -3.8, rx: Math.PI / 2, ry }, { x: p.x + Math.cos(ry) * 3.8, y: 10.4, z: p.z - Math.sin(ry) * 3.8, rx: Math.PI / 2, ry });
+    }
+    inst(group, new THREE.CylinderGeometry(3.6, 3.6, 16, 18, 1, true), std(0x9e9e9e, { side: THREE.DoubleSide, roughness: 0.85 }), pipes);
+    const piles = [];
+    for (let i = 0; i < 5; i++) { const p = place(10, 26, 2); if (p) piles.push({ x: p.x, y: 4, z: p.z, sx: 9 + R() * 4, sy: 8 + R() * 5, sz: 9 + R() * 4, color: [0xc8a874, 0x9a9184][i % 2] }); }
+    inst(group, new THREE.ConeGeometry(1, 1, 14), std(0xffffff, { flatShading: true, roughness: 1 }), piles);
+    const beams = [];
+    for (let i = 0; i < 2; i++) { const p = place(9, 10, 1); if (!p) break; const ry = R() * 3; for (let k = 0; k < 4; k++) beams.push({ x: p.x, y: 0.9 + k * 1.8, z: p.z, ry: ry + (R() - 0.5) * 0.1 }); }
+    inst(group, new THREE.BoxGeometry(1.6, 1.6, 18), std(0xb23b2a, { metalness: 0.5, roughness: 0.6 }), beams);
+    const pt = place(4, 12, 1);
+    if (pt) group.add(mesh(new THREE.BoxGeometry(6, 13, 6), std(0x1e88e5), pt.x, 6.5, pt.z));
+    const cones = [];
+    t._scatter(R, 30, 1.5, 12, (x, z) => cones.push({ x, y: 1.5, z }));
+    inst(group, new THREE.ConeGeometry(1.1, 3, 14), std(0xff6d00), cones);
+    const b = t.bounds(), fence = [], pad = 34;
+    for (let a = b.minX - pad; a < b.maxX + pad; a += 4) for (const zz of [b.minZ - pad, b.maxZ + pad]) fence.push({ x: a, y: 3, z: zz });
+    for (let a = b.minZ - pad; a < b.maxZ + pad; a += 4) for (const xx of [b.minX - pad, b.maxX + pad]) fence.push({ x: xx, y: 3, z: a, ry: Math.PI / 2 });
+    inst(group, new THREE.BoxGeometry(3.8, 6, 0.2), std(0xff6d00, { transparent: true, opacity: 0.85 }), fence, false);
+  },
+
+  bathroom(t, group, R) {
+    const room = roomShell(t, group, { color: 0xd7eef0, extra: { z1: 36 } });
+    const place = placer(t, R);
+    const white = std(0xf7f9fa, { roughness: 0.25, metalness: 0.05 });
+    // Bathtub against the far wall, with water and a duck in it
+    const tubW = Math.min(110, room.x1 - room.x0 - 60);
+    const tub = new THREE.Group();
+    tub.add(mesh(new THREE.BoxGeometry(tubW, 26, 34), white, 0, 13, 0));
+    const water = mesh(new THREE.BoxGeometry(tubW - 6, 1, 28), std(0x7fc8e8, { roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.9 }), 0, 25, 0);
+    tub.add(water);
+    tub.add(mesh(new THREE.CylinderGeometry(1.2, 1.2, 10, 10), std(0xcfd8dc, { metalness: 0.9, roughness: 0.15 }), tubW / 2 - 8, 31, 12)); // tap
+    tub.position.set(room.cx, 0, room.z1 - 18);
+    group.add(tub);
+    // Toilet + sink cabinet with mirror
+    const toilet = new THREE.Group();
+    toilet.add(mesh(new THREE.CylinderGeometry(7, 6, 16, 20), white, 0, 8, 0));
+    toilet.add(mesh(new THREE.CylinderGeometry(8, 8, 1.6, 22), white, 0, 16.8, 2));
+    toilet.add(mesh(new THREE.BoxGeometry(16, 20, 7), white, 0, 22, -9));
+    toilet.position.set(room.x0 + 14, 0, room.z1 - 16);
+    group.add(toilet);
+    group.add(mesh(new THREE.BoxGeometry(36, 30, 20), std(0x8d6e63, { roughness: 0.5 }), room.x1 - 26, 15, room.z1 - 11));
+    group.add(mesh(new THREE.BoxGeometry(38, 3, 22), white, room.x1 - 26, 31.5, room.z1 - 11));
+    group.add(mesh(new THREE.BoxGeometry(30, 24, 0.5), std(0xcfe8f2, { roughness: 0.02, metalness: 0.95 }), room.x1 - 26, 52, room.z1 - 0.6)); // mirror
+    // Rubber ducks (big yellow toys), soap bars, shampoo bottles, rolled towels
+    const duckBodies = [], duckHeads = [], beaks = [];
+    const addDuck = (x, y, z, s, ry) => {
+      duckBodies.push({ x, y: y + 2.2 * s, z, s, sx: 3.2 * s, sy: 2.4 * s, sz: 2.6 * s, ry });
+      duckHeads.push({ x: x + Math.sin(ry) * 1.6 * s, y: y + 5 * s, z: z + Math.cos(ry) * 1.6 * s, s: 1.6 * s });
+      beaks.push({ x: x + Math.sin(ry) * 3.1 * s, y: y + 4.8 * s, z: z + Math.cos(ry) * 3.1 * s, sx: 0.9 * s, sy: 0.4 * s, sz: 1.2 * s, ry });
+    };
+    for (let i = 0; i < 7; i++) { const p = place(4.5, 12, 1); if (p) addDuck(p.x, 0, p.z, 1 + R() * 0.4, R() * 6); }
+    addDuck(room.cx - 12, 25.5, room.z1 - 18, 1.2, 1.2);
+    inst(group, new THREE.SphereGeometry(1, 16, 12), std(0xffd600, { roughness: 0.35 }), duckBodies);
+    inst(group, new THREE.SphereGeometry(1, 14, 10), std(0xffd600, { roughness: 0.35 }), duckHeads);
+    inst(group, new THREE.SphereGeometry(1, 10, 8), std(0xff6d00), beaks);
+    const bottles = [], caps = [], towels = [];
+    for (let i = 0; i < 6; i++) { const p = place(2.5, 10, 1); if (!p) break; const h = 8 + R() * 5; bottles.push({ x: p.x, y: h / 2, z: p.z, sy: h, color: [0x7e57c2, 0x26a69a, 0xec407a][i % 3] }); caps.push({ x: p.x, y: h + 0.6, z: p.z }); }
+    for (let i = 0; i < 4; i++) { const p = place(4, 10, 1); if (p) towels.push({ x: p.x, y: 3, z: p.z, rx: Math.PI / 2, ry: R() * 3, color: [0xf48fb1, 0x80deea, 0xffffff, 0xfff59d][i] }); }
+    inst(group, new THREE.CylinderGeometry(1.4, 1.6, 1, 14), std(0xffffff, { roughness: 0.3 }), bottles);
+    inst(group, new THREE.CylinderGeometry(0.7, 0.9, 1.2, 10), std(0x263238), caps);
+    inst(group, new THREE.CylinderGeometry(3, 3, 9, 18), std(0xffffff, { roughness: 1 }), towels);
+  },
+});
+
+/** A canvas text texture (signs). */
+function textTex(text, bg, fg) {
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 176;
+  const g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height);
+  g.font = 'bold italic 120px "Arial Black", Arial, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = fg; g.shadowBlur = 30;
+  g.fillStyle = fg; g.fillText(text, c.width / 2, c.height / 2 + 6);
+  g.shadowBlur = 0; g.fillStyle = '#fff6ff'; g.fillText(text, c.width / 2, c.height / 2 + 6);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 /** A toy brick: box with studs on top, base at -h/2. */
 export function brickGeo(w, h, d) {
   const parts = [new THREE.BoxGeometry(w, h, d)];

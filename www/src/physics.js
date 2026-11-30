@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 export const GRAVITY = 24;
 // Grip multipliers for sealed road surfaces (loose ones — dirt, mud — depend on the vehicle).
-const ROAD_GRIP = { asphalt: 1, carpet: 1.08, sandrug: 1.02, foam: 1.04, linoleum: 0.8, garagefloor: 0.96 };
+const ROAD_GRIP = { asphalt: 1, carpet: 1.08, sandrug: 1.02, foam: 1.04, linoleum: 0.8, garagefloor: 0.96, bathtiles: 0.8 };
 // Loose surfaces: [grip base, grip per offroad, top-speed base, top-speed per offroad]
 const LOOSE = {
   dirt: [0.66, 0.3, 0.74, 0.26],
@@ -316,9 +316,9 @@ export class Car {
     this.wheelSpinRate = spinRate;
     this.wheelSpin += spinRate * dt;
     for (const w of m.wheels) {
-      w.spin.rotation.x = this.wheelSpin;
+      w.spin.rotation.x = this.wheelSpin * (s.wheelR / (w.r || s.wheelR)); // smaller wheels turn faster
       if (w.front) w.pivot.rotation.y = this.steerAngle * 1.4;
-      w.pivot.position.y = s.wheelR + (this.grounded ? 0 : -0.06);
+      w.pivot.position.y = (w.r || s.wheelR) + (this.grounded ? 0 : -0.06);
     }
   }
 }

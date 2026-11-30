@@ -99,6 +99,9 @@ Cameras: chase, far chase, bumper, and **driver's stand**, a fixed spot beside t
 | Apex F1 | Formula pan car | Fastest on smooth surfaces; bottoms out and bogs down on loose ground |
 | Rattler ST | Stadium truck | Big-wheel all-rounder, within a few percent of the best on dirt, sand and snow |
 | Trail Goat | Rock crawler | Slow on tarmac, but sure-footed and near the front in mud, snow and sand |
+| Quarter Miler | Pro-mod drag car | Highest top speed and acceleration, but corners like a barge; big rear slicks, skinny fronts |
+| Pocket Rocket | Mini hatch | Modest top speed, tightest steering and lots of grip; fastest on tight, slippery tracks |
+| Baja King | Trophy truck | Long-travel desert truck, fastest of all over dirt and rough ground |
 
 **Tracks**
 
@@ -115,6 +118,9 @@ Cameras: chase, far chase, bumper, and **driver's stand**, a fixed spot beside t
 | Garage Workshop | Epoxy floor | Oil-drum barriers, workbench, red tool chests, giant tyre stacks, cones and oil stains; a plank jump |
 | Winter Patio | Packed snow | Falling snow, snowmen, snowy pines, a frozen pond; snow-bank barriers; slippery for everyone |
 | Sandcastle Beach | Packed sand | The sea and surf, sandcastles, umbrellas, palms and beach balls; dune jumps and ripples; buoy barriers |
+| Neon Rooftop | Asphalt, at night | Skyscraper roof under the stars: glowing neon barriers, the lit city below, water tower, helipad, neon billboard |
+| Construction Zone | Dirt and gravel | Giant excavator and dump truck, pipe stacks, sand piles, striped barricades; kickers, a table-top and whoops |
+| Bathroom Splash | Slippery tiles | Clear-water puddles, bathtub, toilet, rubber ducks, shampoo bottles; soap-bar barriers |
 
 Best laps are saved per track and vehicle in localStorage.
 
@@ -152,7 +158,9 @@ Append an entry to `TRACKS` in [src/tracks.js](src/tracks.js) with:
 - **Width and surfaces:** road width plus `road`, `vergeTex` and `ground` textures.
 - **Look:** a barrier type, a scenery set and lighting.
 - **Features:** optional `features` (`kicker`, `tabletop`, `whoops`, `puddle`).
-- **Optional:** `indoor: true` (closer fog), `weather: 'storm' | 'snow'`, `skirt` (texture for ramp sides), `pillarColors` (bridge pillars).
+- **Optional:** `indoor: true` (closer fog), `night: true` (stars instead of clouds), `groundless: true` (the scenery provides the floor, e.g. a rooftop), `weather: 'storm' | 'snow'`, `skirt` (texture for ramp sides), `pillarColors` (bridge pillars), `puddleColor`.
+
+A vehicle spec can set `frontScale` to give it smaller front wheels (the drag car uses 0.58).
 
 New tracks appear in the multiplayer preset list automatically. For a new theme, add a function to `SCENERY` in [src/scenery.js](src/scenery.js) and name it in the track's `scenery` field.
 

@@ -208,6 +208,21 @@ export const TEX = {
     g.strokeStyle = 'rgba(80,55,25,0.25)'; g.lineWidth = 14;
     for (const x of [s * 0.3, s * 0.7]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, s); g.stroke(); }
   }),
+  bathtiles: () => canvasTex('bathtiles', 256, (g, s, r) => {
+    // small glazed tiles, white with the odd pale-blue one, light grout
+    const n = 4, t = s / n;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      g.fillStyle = r() < 0.2 ? '#cfe8f2' : '#f4f8fa';
+      g.fillRect(x * t, y * t, t, t);
+    }
+    g.strokeStyle = '#a9bfc8'; g.lineWidth = 3;
+    for (let i = 0; i <= n; i++) { g.beginPath(); g.moveTo(i * t, 0); g.lineTo(i * t, s); g.moveTo(0, i * t); g.lineTo(s, i * t); g.stroke(); }
+    blotches(g, s, r, 'rgba(255,255,255,0.25)', 8, 10, 30); // glaze highlights
+  }),
+  bathmat: () => canvasTex('bathmat', 256, (g, s, r) => {
+    noise(g, s, r, '#7fb8d8', 0.22, 20000, 2.5); // fluffy pile
+    blotches(g, s, r, 'rgba(255,255,255,0.12)', 14, 10, 40);
+  }),
   curb: () => canvasTex('curb', 64, (g, s) => {
     g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, s, s);
     g.fillStyle = '#d32f2f'; g.fillRect(0, 0, s, s / 2);

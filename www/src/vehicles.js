@@ -61,6 +61,24 @@ export const VEHICLES = [
     maxSpeed: 26.5, accel: 17, grip: 10, steer: 0.68, offroad: 1.0, bounce: 0.5,
     wheelR: 0.52, wheelW: 0.34, wheelbase: 1.5, track: 1.26, ride: 0.55, knobby: true,
   },
+  {
+    id: 'drag', name: 'Quarter Miler', kind: 'Pro-Mod Drag Car', body: 'drag',
+    color: 0x1c1c1f, accent: 0xff6d00, rim: 0xd0d4d9,
+    maxSpeed: 38, accel: 27, grip: 7, steer: 0.36, offroad: 0.2, bounce: 0.15,
+    wheelR: 0.37, wheelW: 0.42, frontScale: 0.58, wheelbase: 1.9, track: 1.04, ride: 0.1, knobby: false,
+  },
+  {
+    id: 'mini', name: 'Pocket Rocket', kind: 'Mini Hatch', body: 'mini',
+    color: 0x29b6f6, accent: 0xffffff, rim: 0xf5f5f5,
+    maxSpeed: 30, accel: 24, grip: 11.5, steer: 0.8, offroad: 0.4, bounce: 0.2,
+    wheelR: 0.27, wheelW: 0.24, wheelbase: 1.1, track: 0.95, ride: 0.1, knobby: false,
+  },
+  {
+    id: 'trophy', name: 'Baja King', kind: 'Trophy Truck', body: 'trophy',
+    color: 0x0d47a1, accent: 0xffc400, rim: 0xd4d4d4,
+    maxSpeed: 32, accel: 21, grip: 8, steer: 0.55, offroad: 0.95, bounce: 0.45,
+    wheelR: 0.46, wheelW: 0.34, wheelbase: 1.75, track: 1.36, ride: 0.45, knobby: true,
+  },
 ];
 
 export function vehicleStats(v) {
@@ -106,9 +124,9 @@ class PartList {
     this.add(kind, new THREE.CylinderGeometry(r2, r, len, seg), color, [x, y, z], rot);
   }
   /** A flat stripe laid along a profile segment [z, y] -> [z, y], raised by `off` (the body bevel). */
-  stripe(kind, color, width, [z1, y1], [z2, y2], off) {
+  stripe(kind, color, width, [z1, y1], [z2, y2], off, x = 0) {
     const len = Math.hypot(z2 - z1, y2 - y1);
-    this.box(kind, color, width, 0.012, len, 0, (y1 + y2) / 2 + off, (z1 + z2) / 2, Math.atan2(y1 - y2, z2 - z1));
+    this.box(kind, color, width, 0.012, len, x, (y1 + y2) / 2 + off, (z1 + z2) / 2, Math.atan2(y1 - y2, z2 - z1));
   }
   /** A round bar between two points. */
   beam(kind, color, a, b, r, seg = 8) {
@@ -285,7 +303,8 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
   // Fender lip around each wheel (half torus facing outwards)
   const arches = (hw, tube, color = dark, kind = 'matte') => {
     for (const zf of [1, -1]) for (const s of [-1, 1]) {
-      B.add(kind, new THREE.TorusGeometry(R + 0.03, tube, 6, 18, Math.PI), color, [s * hw, yW, zf * spec.wheelbase / 2], [0, Math.PI / 2, 0]);
+      const r = zf > 0 ? R * (spec.frontScale ?? 1) : R; // each arch hugs its own wheel (drag car: small fronts)
+      B.add(kind, new THREE.TorusGeometry(r + 0.03, tube, 6, 18, Math.PI), color, [s * hw, r - spec.ride, zf * spec.wheelbase / 2], [0, Math.PI / 2, 0]);
     }
   };
   const bodyClips = (pts) => pts.forEach(([x, y, z]) => B.cyl('metal', 0xf2f2f2, 0.018, 0.08, x, y, z, 'y', 6));
@@ -479,6 +498,78 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       }
       break;
     }
+    case 'drag': {
+      // long low pro-mod: blower through the bonnet, tall wing, wheelie bar, chute pack, side pipes
+      const hw = 0.45;
+      B.extrude('paint', main, [[-1.0, 0.04], [-1.02, 0.34], [-0.6, 0.4], [0.35, 0.36], [1.2, 0.2], [1.28, 0.06]], 0.9, 0.05);
+      B.extrude('glass', 0x24406e, [[-0.55, 0.39], [-0.42, 0.64], [0.0, 0.64], [0.3, 0.36]], 0.78, 0.02);
+      B.extrude('paint', main, [[-0.44, 0.62], [-0.44, 0.67], [-0.02, 0.67], [0.0, 0.62]], 0.8, 0.02);
+      B.box('metal', 0xb0b8c0, 0.3, 0.16, 0.36, 0, 0.5, 0.62);                 // supercharger
+      B.box('matte', dark, 0.34, 0.12, 0.2, 0, 0.62, 0.66);                    // scoop
+      B.box('paint', acc, 0.92, 0.04, 0.32, 0, 0.88, -1.02, -0.08);            // wing
+      for (const sd of [-1, 1]) {
+        B.box('paint', acc, 0.02, 0.18, 0.36, sd * 0.46, 0.84, -1.02);
+        B.box('matte', dark, 0.04, 0.5, 0.06, sd * 0.3, 0.62, -0.95);
+        B.box('paint', acc, 0.012, 0.1, 1.3, sd * (hw + 0.045), 0.2, 0.35);    // flame stripe
+        B.cyl('metal', chrome, 0.035, 0.45, sd * (hw + 0.06), 0.1, 0.1, 'z', 8); // side pipes
+        B.box('light', lightW, 0.18, 0.05, 0.03, sd * 0.28, 0.2, 1.24);
+        B.box('light', lightR, 0.2, 0.06, 0.03, sd * 0.3, 0.3, -1.02);
+        // wheelie bar with its little wheels
+        B.beam('matte', dark, new V3(sd * 0.25, 0.08, -1.0), new V3(sd * 0.2, 0.02, -1.6), 0.025);
+        B.cyl('rubber', 0x1c1c1c, 0.06, 0.05, sd * 0.2, -0.02, -1.6, 'x', 12);
+      }
+      B.box('matte', 0x333333, 0.3, 0.16, 0.14, 0, 0.32, -1.08);               // parachute pack
+      arches(hw + 0.01, 0.025);
+      addDecals(body, decalMaterial(number, acc, decalDark), hw + 0.05, 0.25, -0.35, 0.8, 0.28);
+      break;
+    }
+    case 'mini': {
+      // short boxy hatch: white roof, twin bonnet stripes, round headlamps, spot lights
+      const hw = 0.46;
+      B.extrude('paint', main, [[-0.6, 0.04], [-0.62, 0.4], [0.25, 0.38], [0.6, 0.32], [0.63, 0.06]], 0.92, 0.05);
+      B.extrude('glass', 0x24406e, [[-0.58, 0.38], [-0.52, 0.68], [0.08, 0.68], [0.27, 0.38]], 0.86, 0.02);
+      B.extrude('paint', acc, [[-0.56, 0.66], [-0.56, 0.72], [0.08, 0.72], [0.1, 0.66]], 0.9, 0.02);
+      for (const x of [-0.12, 0.12]) B.stripe('paint', acc, 0.09, [0.25, 0.38], [0.6, 0.32], 0.056, x); // twin bonnet stripes
+      for (const sd of [-1, 1]) {
+        B.cyl('light', lightW, 0.07, 0.03, sd * 0.28, 0.26, 0.66, 'z', 14);
+        B.cyl('light', 0xfff3b0, 0.045, 0.03, sd * 0.12, 0.16, 0.68, 'z', 12);
+        B.box('light', lightR, 0.08, 0.1, 0.03, sd * 0.36, 0.3, -0.63);
+        B.box('paint', main, 0.08, 0.05, 0.05, sd * (hw + 0.02), 0.45, 0.2);
+      }
+      B.box('matte', dark, 0.88, 0.07, 0.06, 0, 0.08, 0.64);
+      B.box('matte', dark, 0.88, 0.07, 0.06, 0, 0.08, -0.62);
+      arches(hw + 0.02, 0.035);
+      addDecals(body, decalMaterial(number, 0x1a2a52, decalDark), hw + 0.05, 0.22, -0.1, 0.56, 0.22);
+      break;
+    }
+    case 'trophy': {
+      // long-travel desert truck: bed cage with two spares, roof light bar, bypass shocks, big flares
+      const hw = 0.6;
+      B.extrude('paint', main, [[-1.3, 0.0], [-1.32, 0.32], [-1.25, 0.45], [0.3, 0.45], [1.05, 0.4], [1.32, 0.24], [1.35, 0.02]], 1.18, 0.05);
+      B.extrude('glass', 0x24406e, [[-0.5, 0.44], [-0.42, 0.82], [0.22, 0.82], [0.5, 0.44]], 1.02, 0.02);
+      B.extrude('paint', main, [[-0.44, 0.8], [-0.44, 0.86], [0.2, 0.86], [0.22, 0.8]], 1.06, 0.02);
+      B.box('paint', acc, 1.2, 0.08, 2.0, 0, 0.18, 0.05);                       // livery band
+      B.box('matte', dark, 1.0, 0.05, 0.72, 0, 0.46, -0.9);                     // bed
+      const cage = (a, b) => B.beam('matte', dark, new V3(...a), new V3(...b), 0.025, 8);
+      for (const sx of [-1, 1]) { cage([sx * 0.45, 0.46, -0.55], [sx * 0.4, 0.95, -0.7]); cage([sx * 0.4, 0.95, -0.7], [sx * 0.45, 0.46, -1.25]); }
+      cage([-0.4, 0.95, -0.7], [0.4, 0.95, -0.7]);
+      for (const sx of [-0.24, 0.24]) {
+        B.add('rubber', new THREE.TorusGeometry(0.2, 0.09, 8, 16), 0x1c1c1c, [sx, 0.6, -1.0], [0, 0, 0]);
+        B.cyl('metal', spec.rim, 0.12, 0.08, sx, 0.6, -1.0, 'z', 10);
+      }
+      B.box('matte', dark, 0.9, 0.06, 0.1, 0, 0.9, 0.02);
+      for (let i = 0; i < 5; i++) B.box('light', 0xfff3b0, 0.12, 0.07, 0.04, -0.36 + i * 0.18, 0.95, 0.06); // light bar
+      B.box('metal', chrome, 1.0, 0.08, 0.08, 0, 0.14, 1.36);                   // front bar
+      for (const sd of [-1, 1]) {
+        B.box('light', lightW, 0.2, 0.08, 0.03, sd * 0.36, 0.3, 1.34);
+        B.box('light', lightR, 0.12, 0.12, 0.03, sd * 0.5, 0.3, -1.33);
+        for (const o of [-0.08, 0.08]) B.cyl('metal', 0xc8ccd2, 0.04, 0.42, sd * 0.38 + o, 0.62, -1.15, 'y', 8); // bypass shocks in the bed
+      }
+      arches(hw + 0.02, 0.07, acc, 'paint');
+      addDecals(body, decalMaterial(number, acc, decalDark), hw + 0.05, 0.32, 0.4, 0.9, 0.32);
+      for (const front of [true, false]) for (const sd of [-1, 1]) corner(Rt, spec, sd, front, { towerY: spec.ride + 0.3, innerX: 0.22, springColor: acc });
+      break;
+    }
     case 'buggy':
     default: {
       B.box('matte', dark, 0.62, 0.05, 2.05, 0, 0.03, 0); // chassis plate
@@ -507,7 +598,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
 
   // RC antenna with a pennant streaming backwards (like the app icon)
   const antH = spec.body === 'monster' ? 0.95 : 0.8;
-  const tall = spec.body === 'monster' || spec.body === 'sct' || spec.body === 'crawler' || spec.body === 'stadium';
+  const tall = ['monster', 'sct', 'crawler', 'stadium', 'trophy'].includes(spec.body);
   const [ax, ay, az] = tall ? [0.42, 0.52, -0.3] : spec.body === 'buggy' ? [0.26, 0.3, -0.62] : [0.3, 0.4, -0.45];
   B.cyl('matte', 0x111111, 0.011, antH, ax, ay + antH / 2, az, 'y', 5);
   B.cyl('matte', 0x111111, 0.022, 0.025, ax, ay + antH, az, 'y', 6);
@@ -521,10 +612,13 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
   for (const front of [true, false]) {
     for (const side of [-1, 1]) {
       const tw = spec.body === 'buggy' && !front ? spec.track * 1.08 : spec.track;
-      const w = makeWheel(spec, side);
-      w.pivot.position.set((side * tw) / 2, R, ((front ? 1 : -1) * spec.wheelbase) / 2);
+      // optional smaller front wheels (drag car): spec.frontScale scales radius and width
+      const fs = front ? spec.frontScale ?? 1 : 1;
+      const ws = fs === 1 ? spec : { ...spec, wheelR: R * fs, wheelW: spec.wheelW * fs, knobby: spec.knobby };
+      const w = makeWheel(ws, side);
+      w.pivot.position.set((side * tw) / 2, ws.wheelR, ((front ? 1 : -1) * spec.wheelbase) / 2);
       root.add(w.pivot);
-      wheels.push({ ...w, front, side });
+      wheels.push({ ...w, front, side, r: ws.wheelR });
     }
   }
   return { root, body, wheels };

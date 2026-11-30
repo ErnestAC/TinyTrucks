@@ -132,6 +132,40 @@ export const TRACKS = [
       { type: 'tabletop', at: 0.7, len: 16, h: 1.5 },
     ],
   },
+  {
+    id: 'rooftop', name: 'Neon Rooftop', desc: 'Night racing above the city lights',
+    width: 12, verge: 2.5, road: 'asphalt', vergeTex: 'concrete', ground: 'concrete', barrier: 'neon', curbs: true, skirt: 'concrete',
+    scenery: 'rooftop', night: true, groundless: true, sky: [0x050816, 0x2a1858], fog: 0x140f30, sun: { color: 0x9fb4ff, intensity: 1.1, dir: [-40, 80, 30] },
+    hemi: [0x6a78c0, 0x1c1a2a, 0.9],
+    points: [[-40, -48], [20, -50], [60, -35], [45, -8], [10, -12], [-8, 15], [25, 35], [65, 30], [80, 60], [40, 82], [-20, 78], [-55, 55], [-75, 15], [-72, -25]],
+    features: [],
+  },
+  {
+    id: 'construction', name: 'Construction Zone', desc: 'Dirt, pipes & giant diggers',
+    width: 13, verge: 4, road: 'dirt', vergeTex: 'gravel', ground: 'sand', barrier: 'barricade', curbs: false, skirt: 'dirt',
+    scenery: 'construction', sky: [0x5c9ae0, 0xf3dcb8], fog: 0xe8d6bc, sun: { color: 0xffe9c4, intensity: 2.9, dir: [70, 90, -40] },
+    hemi: [0xdfe9ff, 0x8a7350, 1.05],
+    points: [[-38, -52], [25, -56], [75, -40], [92, -5], [70, 25], [38, 20], [18, 44], [44, 64], [28, 92], [-20, 82], [-45, 55], [-85, 48], [-92, 5], [-70, -35]],
+    features: [
+      { type: 'kicker', at: 0.08, len: 7, h: 1.7 },
+      { type: 'whoops', at: 0.33, len: 20, amp: 0.32, period: 3.4 },
+      { type: 'tabletop', at: 0.62, len: 18, h: 1.6 },
+      { type: 'kicker', at: 0.86, len: 6, h: 1.3 },
+    ],
+  },
+  {
+    id: 'bathroom', name: 'Bathroom Splash', desc: 'Slippery tiles, puddles & rubber ducks',
+    width: 11, verge: 2.5, road: 'bathtiles', vergeTex: 'bathmat', ground: 'tiles', barrier: 'soap', curbs: false, skirt: 'bathtiles', puddleColor: 0x8fd0ee,
+    scenery: 'bathroom', indoor: true, sky: [0xd6ebf2, 0xd6ebf2], fog: 0xd6ebf2, sun: { color: 0xffffff, intensity: 2.6, dir: [50, 120, 40] },
+    hemi: [0xf2fbff, 0x9ab3bd, 1.4],
+    points: [[-35, -45], [25, -48], [68, -32], [80, 0], [55, 22], [70, 52], [35, 72], [0, 55], [-28, 78], [-68, 62], [-82, 22], [-65, -25]],
+    features: [
+      { type: 'puddle', at: 0.12, len: 16 },
+      { type: 'puddle', at: 0.45, len: 14 },
+      { type: 'kicker', at: 0.6, len: 6, h: 1.1 },
+      { type: 'puddle', at: 0.8, len: 18 },
+    ],
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -341,7 +375,7 @@ export class Track {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setIndex(idx);
       g.computeVertexNormals();
-      const water = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x3b3326, roughness: 0.05, metalness: 0.5, transparent: true, opacity: 0.88, ...layer(3) }));
+      const water = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: def.puddleColor ?? 0x3b3326, roughness: 0.05, metalness: 0.5, transparent: true, opacity: def.puddleColor ? 0.7 : 0.88, ...layer(3) }));
       water.receiveShadow = true;
       group.add(water);
     }
@@ -361,7 +395,7 @@ export class Track {
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.06;
     ground.receiveShadow = true;
-    group.add(ground);
+    if (!def.groundless) group.add(ground); // groundless: the scenery provides its own floor (rooftop)
 
     this._buildBarriers(group, R);
     this._buildPillars(group);
@@ -403,9 +437,14 @@ export class Track {
       barrels: { geo: new THREE.CylinderGeometry(0.46, 0.46, 1.05, 16), spacing: 0.96, colors: [0x1565c0, 0xc62828, 0xf9a825, 0x2e7d32] },
       snowbank: { geo: new THREE.SphereGeometry(1, 12, 8).scale(0.85, 0.6, 1.45), h: 1.1, spacing: 2.3, colors: [0xffffff, 0xf0f6ff, 0xe4edf7] },
       buoys: { geo: new THREE.SphereGeometry(0.5, 14, 10), h: 1.0, spacing: 1.05, colors: [0xe53935, 0xffffff, 0xff9800, 0xffffff] },
+      neon: { geo: new THREE.BoxGeometry(0.28, 0.5, 1.9), spacing: 2.0, colors: [0xff2bd6, 0x00e5ff, 0x7c4dff, 0x00ff9c], glow: true },
+      barricade: { geo: new THREE.BoxGeometry(0.4, 0.95, 2.0), spacing: 2.05, colors: [0xff6d00, 0xffffff] },
+      soap: { geo: new THREE.BoxGeometry(0.75, 0.5, 1.3), spacing: 1.4, colors: [0xf8bbd0, 0xb2ebf2, 0xfff59d, 0xc8e6c9, 0xd1c4e9] },
     }[type];
     const places = [...this._edgePlacements(-this.wall - 0.5, cfg.spacing), ...this._edgePlacements(this.wall + 0.5, cfg.spacing)];
-    const mesh = new THREE.InstancedMesh(cfg.geo, new THREE.MeshStandardMaterial({ roughness: type === 'tires' ? 0.9 : 0.75 }), places.length);
+    // glowing barriers (neon) are unlit so they read as light sources at night
+    const bMat = cfg.glow ? new THREE.MeshBasicMaterial({ toneMapped: false }) : new THREE.MeshStandardMaterial({ roughness: type === 'tires' ? 0.9 : 0.75 });
+    const mesh = new THREE.InstancedMesh(cfg.geo, bMat, places.length);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
     const hgt = cfg.h ?? cfg.geo.parameters.height;
     places.forEach((p, k) => {
@@ -542,7 +581,21 @@ export class Track {
     sky.renderOrder = -1;
     this.sky = sky;
     group.add(sky);
-    if (!this.def.indoor) this._buildClouds(group);
+    if (this.def.night) this._buildStars(group);
+    else if (!this.def.indoor) this._buildClouds(group);
+  }
+
+  _buildStars(group) {
+    const R = rng(97), n = 900, pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const a = R() * Math.PI * 2, el = 0.08 + Math.pow(R(), 0.7) * 1.45; // denser towards the horizon
+      pos.set([Math.cos(a) * Math.cos(el) * 560, Math.sin(el) * 560, Math.sin(a) * Math.cos(el) * 560], i * 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.85 }));
+    this.stars.renderOrder = -1;
+    group.add(this.stars);
   }
 
   _buildClouds(group) {

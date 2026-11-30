@@ -325,6 +325,8 @@ function remoteFinish(id, time, best) {
 function removeRemote(id) {
   const c = remoteCar(id);
   if (!c) return;
+  // A player who already finished keeps their result on everyone's results screen; only hide the car
+  if (c.finished) { c.model.root.visible = false; return; }
   scene.remove(c.model.root);
   S.cars = S.cars.filter((x) => x !== c);
   S.finishOrder = S.finishOrder.filter((x) => x !== c);
@@ -541,6 +543,7 @@ const DUST = {
   savanna: new THREE.Color(0.85, 0.7, 0.4), playmat: new THREE.Color(0.9, 0.85, 0.75), soil: new THREE.Color(0.3, 0.22, 0.15),
   tiles: new THREE.Color(0.9, 0.9, 0.88), mud: new THREE.Color(0.33, 0.22, 0.13), splash: new THREE.Color(0.62, 0.6, 0.55),
   snowfield: new THREE.Color(0.96, 0.98, 1), snow: new THREE.Color(0.93, 0.96, 1), sandpack: new THREE.Color(0.78, 0.64, 0.42),
+  gravel: new THREE.Color(0.62, 0.58, 0.52), bathmat: new THREE.Color(0.75, 0.88, 0.95),
 };
 function surfaceColor(c) {
   const def = S.track.def;
@@ -552,9 +555,9 @@ function surfaceColor(c) {
   if (c.surface === 'sandpack') return DUST.sandpack;
   return null;
 }
-const SKID = { asphalt: 0x111111, linoleum: 0x2a2a2a, carpet: 0x172238, sandrug: 0x6b5232, foam: 0x1d4a22, dirt: 0x2a1a0c, mud: 0x1a0f06, puddle: 0x1a0f06, garagefloor: 0x1a1a1a, snow: 0x8fa2b6, sandpack: 0x6b4f2a };
+const SKID = { asphalt: 0x111111, linoleum: 0x2a2a2a, carpet: 0x172238, sandrug: 0x6b5232, foam: 0x1d4a22, dirt: 0x2a1a0c, mud: 0x1a0f06, puddle: 0x1a0f06, garagefloor: 0x1a1a1a, snow: 0x8fa2b6, sandpack: 0x6b4f2a, bathtiles: 0x8aa0a8 };
 function skidColor(c) {
-  if (c.surface === 'verge') return { grass: 0x2c4418, sand: 0x7a5a32, soil: 0x1a120a, savanna: 0x6a4a14, playmat: 0x333333, snowfield: 0xa3b4c6, concrete: 0x333333 }[S.track.def.vergeTex] ?? 0x222222;
+  if (c.surface === 'verge') return { grass: 0x2c4418, sand: 0x7a5a32, soil: 0x1a120a, savanna: 0x6a4a14, playmat: 0x333333, snowfield: 0xa3b4c6, concrete: 0x333333, gravel: 0x4a453e, bathmat: 0x4f7f99 }[S.track.def.vergeTex] ?? 0x222222;
   return SKID[c.surface] ?? 0x151515;
 }
 /** Dark tyre streaks under the rear wheels while sliding, handbraking or braking hard. */
@@ -702,6 +705,7 @@ function updateCamera(dt) {
   sun.target.position.copy(p.pos);
   sun.position.copy(p.pos).add(S.track.sunOffset);
   S.track.sky.position.copy(camera.position);
+  S.track.stars?.position.copy(camera.position);
 }
 
 // ---------------------------------------------------------------------------
@@ -824,7 +828,7 @@ function trackThumb(def) {
   const c = document.createElement('canvas');
   c.width = 300; c.height = 180;
   const g = c.getContext('2d');
-  const bgs = { grass: '#3f7a2c', sand: '#b89260', concrete: '#555a62', wood: '#9a6a3c', playmat: '#3d8ee0', soil: '#3a2a1c', tiles: '#8a8a86', snowfield: '#dfe7f0' };
+  const bgs = { grass: '#3f7a2c', sand: '#b89260', concrete: '#555a62', wood: '#9a6a3c', playmat: '#3d8ee0', soil: '#3a2a1c', tiles: '#8a8a86', snowfield: '#dfe7f0', gravel: '#8a8378', bathtiles: '#cfe3ea' };
   g.fillStyle = bgs[def.ground] || '#333';
   g.fillRect(0, 0, 300, 180);
   const b = tr.bounds();
@@ -842,7 +846,7 @@ function trackThumb(def) {
     }
     g.stroke();
   };
-  const roadCol = { asphalt: '#2d2f33', dirt: '#6b4a2a', carpet: '#3c5a86', sandrug: '#d9c29a', foam: '#3f9a4a', mud: '#6b4a30', linoleum: '#e6e3da', garagefloor: '#8b939e', snow: '#9fb3c8', sandpack: '#a8814a' }[def.road] || '#444';
+  const roadCol = { asphalt: '#2d2f33', dirt: '#6b4a2a', carpet: '#3c5a86', sandrug: '#d9c29a', foam: '#3f9a4a', mud: '#6b4a30', linoleum: '#e6e3da', garagefloor: '#8b939e', snow: '#9fb3c8', sandpack: '#a8814a', bathtiles: '#f2f7f9' }[def.road] || '#444';
   draw('#000', def.width * sc + 6);
   draw(roadCol, def.width * sc);
   draw('#000', def.width * sc + 6, (k) => tr.h[k] > 2.5);
