@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TEX, rng, textTexture } from './textures.js';
+import { SCENERY, roomShell, brickGeo } from './scenery.js';
 
 // ---------------------------------------------------------------------------
 // Track definitions. Points are [x, z, height?] control points of a closed
@@ -52,10 +53,53 @@ export const TRACKS = [
   {
     id: 'livingroom', name: 'Living Room Rally', desc: 'Carpet track around giant furniture',
     width: 11, verge: 2.5, road: 'carpet', vergeTex: 'wood', ground: 'wood', barrier: 'foam', curbs: false,
-    scenery: 'room', sky: [0xe9dcc4, 0xe9dcc4], fog: 0xd8c6a6, sun: { color: 0xfff0d8, intensity: 2.4, dir: [70, 120, -30] },
+    scenery: 'room', indoor: true, sky: [0xe9dcc4, 0xe9dcc4], fog: 0xd8c6a6, sun: { color: 0xfff0d8, intensity: 2.4, dir: [70, 120, -30] },
     hemi: [0xfff3e0, 0x8a6a4a, 1.4],
     points: [[-30, -52], [20, -55], [70, -45], [82, -12], [58, 6], [28, -8], [2, 12], [16, 42], [60, 46], [72, 72], [32, 88], [-30, 82], [-52, 52], [-82, 32], [-88, -14], [-66, -46]],
     features: [{ type: 'kicker', at: 0.47, len: 6, h: 1.0 }],
+  },
+  {
+    id: 'bedroom', name: 'Bedroom Savannah', desc: 'Shag-rug plains & plush wildlife',
+    width: 11, verge: 3, road: 'sandrug', vergeTex: 'savanna', ground: 'wood', barrier: 'pillows', curbs: false,
+    scenery: 'bedroom', indoor: true, sky: [0xbcd3e6, 0xbcd3e6], fog: 0xe9c9a0, sun: { color: 0xffc98a, intensity: 2.6, dir: [-90, 70, 40] },
+    hemi: [0xffe6c8, 0x8a6a40, 1.3],
+    points: [[-40, -50], [10, -52], [55, -40], [76, -10], [70, 25], [45, 46], [12, 40], [-8, 14], [-34, 22], [-50, 54], [-82, 46], [-92, 8], [-76, -34]],
+    features: [
+      { type: 'kicker', at: 0.3, len: 6, h: 1.3 },
+      { type: 'whoops', at: 0.62, len: 18, amp: 0.28, period: 3.2 },
+    ],
+  },
+  {
+    id: 'playroom', name: 'Playroom Jungle', desc: 'Foam mats & a toy-block bridge',
+    width: 11, verge: 2.5, road: 'foam', vergeTex: 'playmat', ground: 'playmat', barrier: 'bricks', curbs: false, skirt: 'foam',
+    pillarColors: [0xe53935, 0xfdd835, 0x1e88e5, 0x43a047],
+    scenery: 'playroom', indoor: true, sky: [0xcfeadb, 0xcfeadb], fog: 0xcfe6d4, sun: { color: 0xfff0d0, intensity: 2.5, dir: [50, 110, 60] },
+    hemi: [0xe0ffe8, 0x5a7a50, 1.4],
+    // crosses over its own start straight on a raised bridge
+    points: [[-45, -44, 0], [-5, -45, 0], [35, -40, 0], [72, -20, 0], [86, 20, 0], [62, 56, 0], [22, 62, 1.6], [2, 36, 3.6], [0, 0, 3.8], [4, -40, 3.8], [8, -76, 3], [-20, -98, 1.4], [-60, -94, 0], [-95, -72, 0], [-80, -48, 0]],
+    features: [{ type: 'whoops', at: 0.3, len: 16, amp: 0.25, period: 3 }],
+  },
+  {
+    id: 'planter', name: 'Planter Mud Storm', desc: 'Mud, puddles, rain & thunder',
+    width: 12, verge: 3.5, road: 'mud', vergeTex: 'soil', ground: 'soil', barrier: 'stones', curbs: false, skirt: 'mud',
+    scenery: 'planter', weather: 'storm', sky: [0x2b323d, 0x68717c], fog: 0x58616c, sun: { color: 0xb8c4d8, intensity: 1.5, dir: [40, 90, -30] },
+    hemi: [0x9aa6b8, 0x3a2e22, 1.05],
+    points: [[-20, -55], [30, -58], [75, -40], [86, 0], [62, 30], [72, 62], [36, 82], [-4, 62], [-30, 78], [-70, 62], [-86, 20], [-72, -26], [-50, -50]],
+    features: [
+      { type: 'puddle', at: 0.13, len: 18 },
+      { type: 'kicker', at: 0.31, len: 7, h: 1.6 },
+      { type: 'whoops', at: 0.48, len: 24, amp: 0.35, period: 3.4 },
+      { type: 'puddle', at: 0.68, len: 16 },
+      { type: 'tabletop', at: 0.84, len: 16, h: 1.4 },
+    ],
+  },
+  {
+    id: 'kitchen', name: 'Kitchen Tile Sprint', desc: 'Slippery lino under the table',
+    width: 12, verge: 3, road: 'linoleum', vergeTex: 'tiles', ground: 'tiles', barrier: 'cans', curbs: true,
+    scenery: 'kitchen', indoor: true, sky: [0xf3e6c4, 0xf3e6c4], fog: 0xf0e2c0, sun: { color: 0xfff6e8, intensity: 2.6, dir: [60, 120, 50] },
+    hemi: [0xffffff, 0x9a8a70, 1.4],
+    points: [[-40, -45], [20, -48], [70, -35], [88, 0], [75, 40], [40, 56], [2, 46], [-24, 62], [-60, 58], [-86, 25], [-82, -20], [-66, -40]],
+    features: [{ type: 'kicker', at: 0.42, len: 6, h: 1.2 }],
   },
 ];
 
@@ -91,6 +135,13 @@ export class Track {
       this.tz[i] = dz / l;
     }
     this._res = { i: 0, f: 0, lat: 0, h: 0, s: 0, tx: 0, tz: 1 };
+    this.puddles = def.features.filter((f) => f.type === 'puddle').map((f) => [f.at * len, f.at * len + f.len]);
+  }
+
+  /** Is arc length s inside a puddle zone? */
+  inPuddle(s) {
+    for (const [a, b] of this.puddles) if (s >= a && s <= b) return true;
+    return false;
   }
 
   _feature(s) {
@@ -241,8 +292,29 @@ export class Track {
       strip((i) => [-half - 0.4, H(i) + 0.045], (i) => [-half + 0.5, H(i) + 0.045], cm, 1, 2.4);
       strip((i) => [half - 0.5, H(i) + 0.045], (i) => [half + 0.4, H(i) + 0.045], cm, 1, 2.4);
     }
+    // Puddles: glossy water patches with wobbly edges
+    for (const [a, b] of this.puddles) {
+      const i0 = Math.floor(a / this.ds), i1 = Math.ceil(b / this.ds);
+      const pos = [], idx = [];
+      for (let k = i0; k <= i1; k++) {
+        const i = k % this.N, u = (k - i0) / (i1 - i0);
+        const taper = Math.sin(u * Math.PI) ** 0.5;
+        const wl = (half - 0.6) * taper * (0.75 + 0.25 * Math.sin(k * 0.9)), wr = (half - 0.6) * taper * (0.75 + 0.25 * Math.cos(k * 0.7));
+        const rx = -this.tz[i], rz = this.tx[i];
+        pos.push(this.x[i] - rx * wl, this.h[i] + 0.06, this.z[i] - rz * wl, this.x[i] + rx * wr, this.h[i] + 0.06, this.z[i] + rz * wr);
+        if (k < i1) { const o = (k - i0) * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const water = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x3b3326, roughness: 0.05, metalness: 0.5, transparent: true, opacity: 0.88 }));
+      water.receiveShadow = true;
+      group.add(water);
+    }
+
     // Side skirts (embankments under ramps / bridge fascia) + deck underside
-    const skirtTex = def.road === 'dirt' ? 'dirt' : def.road === 'carpet' ? 'wood' : 'concrete';
+    const skirtTex = def.skirt || (def.road === 'dirt' ? 'dirt' : def.road === 'carpet' ? 'wood' : 'concrete');
     const sm = texMat(skirtTex, { side: THREE.DoubleSide });
     strip((i) => [-wall - 1.2, H(i) + 0.02], (i) => [-wall - 1.2, deckBottom(i)], sm, 1, 6);
     strip((i) => [wall + 1.2, H(i) + 0.02], (i) => [wall + 1.2, deckBottom(i)], sm, 1, 6);
@@ -291,13 +363,18 @@ export class Track {
       hay: { geo: new THREE.BoxGeometry(0.9, 0.85, 1.9), spacing: 2.0, colors: [0xd8b25a, 0xcfa84e, 0xe0bd6a] },
       concrete: { geo: new THREE.BoxGeometry(0.55, 1.0, 2.4), spacing: 2.45, colors: [0xb8b8b2, 0xa8a8a2, 0xd32f2f, 0xeeeeee] },
       foam: { geo: new THREE.BoxGeometry(0.8, 0.8, 1.5), spacing: 1.55, colors: [0xff4f9a, 0xffd23f, 0x3fd2ff, 0x7cff5a, 0xff8a3f] },
+      pillows: { geo: new THREE.SphereGeometry(1, 14, 10).scale(0.75, 0.55, 1.25), h: 1.1, spacing: 2.2, colors: [0xf8bbd0, 0xbbdefb, 0xfff9c4, 0xc8e6c9, 0xe1bee7] },
+      bricks: { geo: brickGeo(0.9, 0.9, 1.8), h: 0.9, spacing: 1.85, colors: [0xe53935, 0xfdd835, 0x1e88e5, 0x43a047] },
+      stones: { geo: new THREE.DodecahedronGeometry(0.7, 0), h: 1.0, spacing: 1.05, colors: [0x8d8a84, 0xa8a49c, 0x6f6b66, 0xbdb7ad], jitter: true },
+      cans: { geo: new THREE.CylinderGeometry(0.5, 0.5, 1.25, 16), spacing: 1.05, colors: [0xd32f2f, 0xeeeeee, 0xb0bec5, 0xd32f2f, 0xffc107] },
     }[type];
     const places = [...this._edgePlacements(-this.wall - 0.5, cfg.spacing), ...this._edgePlacements(this.wall + 0.5, cfg.spacing)];
     const mesh = new THREE.InstancedMesh(cfg.geo, new THREE.MeshStandardMaterial({ roughness: type === 'tires' ? 0.9 : 0.75 }), places.length);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
-    const hgt = cfg.geo.parameters.height;
+    const hgt = cfg.h ?? cfg.geo.parameters.height;
     places.forEach((p, k) => {
-      e.set(0, p.yaw + (type === 'hay' ? (R() - 0.5) * 0.1 : 0), 0);
+      if (cfg.jitter) e.set(R() * 3, R() * 6, R() * 3);
+      else e.set(0, p.yaw + (type === 'hay' || type === 'pillows' ? (R() - 0.5) * 0.15 : 0), 0);
       q.setFromEuler(e);
       m4.compose(new THREE.Vector3(p.x, p.y + hgt / 2, p.z), q, new THREE.Vector3(1, 1, 1));
       mesh.setMatrixAt(k, m4);
@@ -335,11 +412,15 @@ export class Track {
       }
     }
     if (!places.length) return;
-    const mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.7, 0.9, 1, 12), new THREE.MeshStandardMaterial({ map: TEX.concrete(), roughness: 0.9 }), places.length);
-    const m4 = new THREE.Matrix4();
+    const cols = this.def.pillarColors;
+    const geo = cols ? new THREE.BoxGeometry(1.8, 1, 1.8) : new THREE.CylinderGeometry(0.7, 0.9, 1, 12);
+    const mat = cols ? new THREE.MeshStandardMaterial({ roughness: 0.4 }) : new THREE.MeshStandardMaterial({ map: TEX.concrete(), roughness: 0.9 });
+    const mesh = new THREE.InstancedMesh(geo, mat, places.length);
+    const m4 = new THREE.Matrix4(), c = new THREE.Color();
     places.forEach((p, k) => {
       m4.makeScale(1, p.h, 1).setPosition(p.x, p.h / 2, p.z);
       mesh.setMatrixAt(k, m4);
+      if (cols) mesh.setColorAt(k, c.set(cols[k % cols.length]));
     });
     mesh.castShadow = true;
     group.add(mesh);
@@ -396,6 +477,8 @@ export class Track {
     const d = this.def;
     const hemi = new THREE.HemisphereLight(d.hemi[0], d.hemi[1], d.hemi[2]);
     group.add(hemi);
+    this.hemi = hemi;
+    this.hemiBase = d.hemi[2];
     const sun = new THREE.DirectionalLight(d.sun.color, d.sun.intensity);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -460,7 +543,9 @@ export class Track {
     const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
     const std = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...extra });
 
-    if (kind === 'garden') {
+    if (SCENERY[kind]) {
+      SCENERY[kind](this, group, R);
+    } else if (kind === 'garden') {
       const trunks = [], leaves = [], bushes = [], flowers = [];
       this._scatter(R, 60, 6, 40, (x, z) => {
         const s = 0.8 + R() * 0.8;
@@ -515,23 +600,7 @@ export class Track {
       this._instanced(group, new THREE.ConeGeometry(0.35, 0.8, 10), std(0xff6d00), cones);
     } else if (kind === 'room') {
       // The track sits on the floor of a gigantic (to an RC car) living room.
-      const pad = 26;
-      const x0 = b.minX - pad, x1 = b.maxX + pad, z0 = b.minZ - pad, z1 = b.maxZ + pad;
-      const wallH = 90;
-      const wallM = std(0xe8dcc6, { roughness: 0.95, side: THREE.DoubleSide });
-      const mk = (w, h, x, z, ry) => {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wallM);
-        m.position.set(x, h / 2, z); m.rotation.y = ry; m.receiveShadow = true;
-        group.add(m);
-      };
-      mk(x1 - x0, wallH, cx, z0, 0);
-      mk(x1 - x0, wallH, cx, z1, Math.PI);
-      mk(z1 - z0, wallH, x0, cz, Math.PI / 2);
-      mk(z1 - z0, wallH, x1, cz, -Math.PI / 2);
-      const base = [];
-      base.push({ x: cx, y: 1.5, z: z0 + 0.3, sx: x1 - x0, sy: 3, sz: 0.6 }, { x: cx, y: 1.5, z: z1 - 0.3, sx: x1 - x0, sy: 3, sz: 0.6 });
-      base.push({ x: x0 + 0.3, y: 1.5, z: cz, sx: 0.6, sy: 3, sz: z1 - z0 }, { x: x1 - 0.3, y: 1.5, z: cz, sx: 0.6, sy: 3, sz: z1 - z0 });
-      this._instanced(group, new THREE.BoxGeometry(1, 1, 1), std(0xffffff), base, { cast: false });
+      const { z0 } = roomShell(this, group, { color: 0xe8dcc6 });
       // giant sofa along the back wall
       const sofa = new THREE.Group();
       const fabric = std(0x5b6f8a, { roughness: 1 });

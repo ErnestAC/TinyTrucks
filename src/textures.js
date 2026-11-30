@@ -110,6 +110,73 @@ export const TEX = {
     g.strokeStyle = 'rgba(255,220,150,0.5)'; g.lineWidth = 6;
     g.strokeRect(20, 20, s - 40, s - 40);
   }),
+  // ---- indoor / scale-world surfaces ----
+  sandrug: () => canvasTex('sandrug', 512, (g, s, r) => {
+    noise(g, s, r, '#c8ad84', 0.18, 70000, 1.5);
+    blotches(g, s, r, 'rgba(90,60,30,0.08)', 16, 30, 90);
+  }),
+  savanna: () => canvasTex('savanna', 512, (g, s, r) => {
+    // golden shag rug: lots of short fibre strokes
+    g.fillStyle = '#b8902f'; g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 9000; i++) {
+      const x = r() * s, y = r() * s, l = 3 + r() * 7, a = r() * Math.PI * 2;
+      g.strokeStyle = `hsla(${38 + r() * 12}, ${55 + r() * 20}%, ${35 + r() * 30}%, 0.8)`;
+      g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+    }
+  }),
+  foam: () => canvasTex('foam', 512, (g, s, r) => {
+    noise(g, s, r, '#3f9a4a', 0.12, 30000, 1.5);
+    g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 3;
+    g.strokeRect(0, 0, s, s); // mat seams
+    blotches(g, s, r, 'rgba(255,255,255,0.05)', 10, 40, 100);
+  }),
+  playmat: () => canvasTex('playmat', 512, (g, s, r) => {
+    // interlocking foam puzzle tiles in 4 colours
+    const cols = ['#e94b4b', '#f2c230', '#3d8ee0', '#4cbf5a'];
+    const n = 2, t = s / n;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      g.fillStyle = cols[(x + y * 2) % 4];
+      g.fillRect(x * t, y * t, t, t);
+    }
+    // jigsaw knobs: a circle of the neighbour's colour on each shared edge
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      g.fillStyle = cols[(x + y * 2) % 4];
+      g.beginPath(); g.arc((x + 1) * t, y * t + t / 2, t * 0.12, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(x * t + t / 2, (y + 1) * t, t * 0.12, 0, Math.PI * 2); g.fill();
+    }
+    noise(g, s, r, 'rgba(0,0,0,0)', 0.1, 20000, 1.5);
+    g.strokeStyle = 'rgba(0,0,0,0.2)'; g.lineWidth = 2;
+    for (let i = 0; i <= n; i++) { g.beginPath(); g.moveTo(i * t, 0); g.lineTo(i * t, s); g.moveTo(0, i * t); g.lineTo(s, i * t); g.stroke(); }
+  }),
+  mud: () => canvasTex('mud', 512, (g, s, r) => {
+    noise(g, s, r, '#4a3020', 0.3, 26000, 3);
+    blotches(g, s, r, 'rgba(25,14,6,0.4)', 30, 20, 70);
+    blotches(g, s, r, 'rgba(140,110,80,0.18)', 18, 6, 22); // wet sheen
+    g.strokeStyle = 'rgba(20,10,4,0.35)'; g.lineWidth = 16;
+    for (const x of [s * 0.28, s * 0.72]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, s); g.stroke(); }
+  }),
+  soil: () => canvasTex('soil', 512, (g, s, r) => {
+    noise(g, s, r, '#3a2a1c', 0.3, 30000, 2.5);
+    for (let i = 0; i < 260; i++) { // perlite / pebble specks
+      g.fillStyle = r() > 0.5 ? 'rgba(235,235,225,0.8)' : 'rgba(120,100,80,0.8)';
+      g.beginPath(); g.arc(r() * s, r() * s, 1 + r() * 3, 0, Math.PI * 2); g.fill();
+    }
+  }),
+  terracotta: () => canvasTex('terracotta', 256, (g, s, r) => {
+    noise(g, s, r, '#b85c38', 0.18, 12000, 2);
+    blotches(g, s, r, 'rgba(255,230,200,0.12)', 10, 20, 60);
+  }),
+  linoleum: () => canvasTex('linoleum', 512, (g, s, r) => {
+    noise(g, s, r, '#d9d6cc', 0.1, 40000, 1.5);
+    for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(${r() > 0.5 ? '80,80,90' : '170,140,110'},0.35)`; g.fillRect(r() * s, r() * s, 2 + r() * 3, 2 + r() * 3); }
+  }),
+  tiles: () => canvasTex('tiles', 256, (g, s) => {
+    const n = 2, t = s / n;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { g.fillStyle = (x + y) % 2 ? '#2b2d33' : '#ecebe4'; g.fillRect(x * t, y * t, t, t); }
+    g.strokeStyle = '#9a978d'; g.lineWidth = 4;
+    for (let i = 0; i <= n; i++) { g.beginPath(); g.moveTo(i * t, 0); g.lineTo(i * t, s); g.moveTo(0, i * t); g.lineTo(s, i * t); g.stroke(); }
+  }),
   curb: () => canvasTex('curb', 64, (g, s) => {
     g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, s, s);
     g.fillStyle = '#d32f2f'; g.fillRect(0, 0, s, s / 2);

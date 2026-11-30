@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 
 export const GRAVITY = 24;
+// Grip multipliers for sealed road surfaces (loose ones — dirt, mud — depend on the vehicle).
+const ROAD_GRIP = { asphalt: 1, carpet: 1.08, sandrug: 1.02, foam: 1.04, linoleum: 0.8 };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 /**
@@ -98,13 +100,21 @@ export class Car {
       grip = 0.6 + 0.35 * s.offroad;
       cap = 0.5 + 0.48 * s.offroad;
       drag = 0.9 - 0.6 * s.offroad;
-    } else if (road === 'dirt') {
-      this.surface = 'dirt';
-      grip = 0.66 + 0.3 * s.offroad;
-      cap = 0.74 + 0.26 * s.offroad;
+    } else if (road === 'dirt' || road === 'mud') {
+      // loose surfaces: off-road vehicles barely notice, road cars bog down
+      const mud = road === 'mud';
+      this.surface = road;
+      grip = (mud ? 0.56 : 0.66) + 0.3 * s.offroad;
+      cap = (mud ? 0.64 : 0.74) + (mud ? 0.34 : 0.26) * s.offroad;
     } else {
       this.surface = road;
-      grip = road === 'carpet' ? 1.08 : 1;
+      grip = ROAD_GRIP[road] ?? 1;
+    }
+    if (onRoad && tr.puddles.length && tr.inPuddle(pr.s)) {
+      // standing water: aquaplaning, and big tyres push through better
+      this.surface = 'puddle';
+      grip *= 0.55 + 0.2 * s.offroad;
+      cap *= 0.8 + 0.18 * s.offroad;
     }
     const maxV = s.maxSpeed * this.speedMul * cap;
 

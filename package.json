@@ -2,8 +2,22 @@
   "name": "tiny-trucks",
   "version": "0.1.0",
   "private": true,
-  "description": "3D radio-controlled car racing in the browser",
+  "description": "3D radio-controlled car racing \u2014 web and Android",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "build:web": "node tools/build-web.js",
+    "icons": "node tools/make-icon-svgs.js",
+    "android:sync": "npm run build:web && npx cap sync android",
+    "android:build": "npm run android:sync && cd android && ./gradlew assembleDebug",
+    "android:install": "adb install -r android/app/build/outputs/apk/debug/app-debug.apk && adb shell am start -n com.tinytrucks.game/.MainActivity"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "three": "^0.160.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
   }
 }

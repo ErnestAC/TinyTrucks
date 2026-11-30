@@ -4,7 +4,7 @@ import { TRACKS, Track } from './tracks.js';
 import { Car, collideCars } from './physics.js';
 import { AIDriver } from './ai.js';
 import { Input } from './input.js';
-import { Particles, Sound } from './effects.js';
+import { Particles, Sound, Rain } from './effects.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -70,7 +70,11 @@ function loadTrack(idx) {
   S.track = new Track(TRACKS[idx]);
   S.trackGroup = S.track.build();
   scene.add(S.trackGroup);
-  const indoor = TRACKS[idx].scenery === 'room';
+  const indoor = !!TRACKS[idx].indoor;
+  // weather
+  if (S.rain) { S.rain.dispose(); S.rain = null; }
+  if (TRACKS[idx].weather === 'storm') { S.rain = new Rain(scene); S.flashIn = 4 + Math.random() * 6; }
+  sound.rain(0);
   scene.fog = new THREE.Fog(TRACKS[idx].fog, indoor ? 150 : 110, indoor ? 420 : 520);
   scene.background = new THREE.Color(TRACKS[idx].fog);
   particles.clear();
@@ -134,10 +138,20 @@ function setupRace() {
 }
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
+// Running inside the Android app (Capacitor)? The native side already handles fullscreen + landscape.
+const native = window.Capacitor?.isNativePlatform?.() ? window.Capacitor : null;
+
+function pauseGame() {
+  if (S.mode !== 'race' && S.mode !== 'countdown') return;
+  S.pausedFrom = S.mode;
+  S.mode = 'paused';
+  sound.silence();
+  showScreen('pause');
+}
 
 /** Phones: go fullscreen (hides browser bars) and lock landscape. Must run inside a user gesture. */
 async function enterMobileRaceView() {
-  if (!isTouch) return;
+  if (!isTouch || native) return;
   try {
     if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
     await screen.orientation.lock('landscape');
@@ -303,11 +317,15 @@ function showResults() {
 const DUST = {
   dirt: new THREE.Color(0.55, 0.4, 0.25), sand: new THREE.Color(0.8, 0.68, 0.48), grass: new THREE.Color(0.42, 0.5, 0.28),
   concrete: new THREE.Color(0.7, 0.7, 0.68), wood: new THREE.Color(0.75, 0.65, 0.5), smoke: new THREE.Color(0.85, 0.85, 0.85),
+  savanna: new THREE.Color(0.85, 0.7, 0.4), playmat: new THREE.Color(0.9, 0.85, 0.75), soil: new THREE.Color(0.3, 0.22, 0.15),
+  tiles: new THREE.Color(0.9, 0.9, 0.88), mud: new THREE.Color(0.33, 0.22, 0.13), splash: new THREE.Color(0.62, 0.6, 0.55),
 };
 function surfaceColor(c) {
   const def = S.track.def;
   if (c.surface === 'verge') return DUST[def.vergeTex] || DUST.concrete;
   if (c.surface === 'dirt') return DUST.dirt;
+  if (c.surface === 'mud') return DUST.mud;
+  if (c.surface === 'puddle') return DUST.splash;
   return null;
 }
 function emitEffects(c, dt) {
@@ -339,6 +357,31 @@ function burst(c, n) {
     particles.emit(c.pos.x + Math.cos(a) * 0.6, c.pos.y + 0.1, c.pos.z + Math.sin(a) * 0.6,
       Math.cos(a) * 4, 1 + Math.random() * 2, Math.sin(a) * 4, col, 0.8, 0.9, 2.5, 0.5);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Weather: rain + lightning (flash the sky light, thunder follows a moment later)
+// ---------------------------------------------------------------------------
+function updateWeather(dt) {
+  if (!S.rain) return;
+  const paused = S.mode === 'paused';
+  if (!paused) S.rain.update(dt, camera.position);
+  sound.rain(paused || S.mode === 'results' ? 0 : 1);
+  const tr = S.track;
+  if (paused) return;
+  S.flashIn -= dt;
+  if (S.flashIn <= 0) {
+    S.flashIn = 7 + Math.random() * 10;
+    S.flashT = 0.35;
+    const delay = 300 + Math.random() * 1500;
+    setTimeout(() => { if (S.rain) sound.thunder(0.6 + Math.random() * 0.4); }, delay);
+  }
+  if (S.flashT > 0) {
+    S.flashT -= dt;
+    // double-flicker
+    const k = S.flashT > 0.22 || (S.flashT > 0.05 && S.flashT < 0.12) ? 1 : 0;
+    tr.hemi.intensity = tr.hemiBase + k * 4;
+  } else tr.hemi.intensity = tr.hemiBase;
 }
 
 // ---------------------------------------------------------------------------
@@ -523,7 +566,7 @@ function trackThumb(def) {
   const c = document.createElement('canvas');
   c.width = 300; c.height = 180;
   const g = c.getContext('2d');
-  const bgs = { grass: '#3f7a2c', sand: '#b89260', concrete: '#555a62', wood: '#9a6a3c' };
+  const bgs = { grass: '#3f7a2c', sand: '#b89260', concrete: '#555a62', wood: '#9a6a3c', playmat: '#3d8ee0', soil: '#3a2a1c', tiles: '#8a8a86' };
   g.fillStyle = bgs[def.ground] || '#333';
   g.fillRect(0, 0, 300, 180);
   const b = tr.bounds();
@@ -541,7 +584,7 @@ function trackThumb(def) {
     }
     g.stroke();
   };
-  const roadCol = { asphalt: '#2d2f33', dirt: '#6b4a2a', carpet: '#3c5a86' }[def.road];
+  const roadCol = { asphalt: '#2d2f33', dirt: '#6b4a2a', carpet: '#3c5a86', sandrug: '#d9c29a', foam: '#3f9a4a', mud: '#6b4a30', linoleum: '#e6e3da' }[def.road] || '#444';
   draw('#000', def.width * sc + 6);
   draw(roadCol, def.width * sc);
   draw('#000', def.width * sc + 6, (k) => tr.h[k] > 2.5);
@@ -642,10 +685,7 @@ function handleEvents(events) {
     if (S.mode === 'menu') menuEvent(ev);
     else if (S.mode === 'race' || S.mode === 'countdown') {
       if (ev === 'pause') {
-        S.pausedFrom = S.mode;
-        S.mode = 'paused';
-        sound.silence();
-        showScreen('pause');
+        pauseGame();
       } else if (ev === 'camera') {
         S.camMode = (S.camMode + 1) % CAM_MODES.length;
         store.set('cam', S.camMode);
@@ -660,6 +700,23 @@ function handleEvents(events) {
       updateOverlayFocus();
     }
   }
+}
+
+// Leaving the app/tab mid-race pauses it
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { pauseGame(); sound.silence(); sound.rain(0); }
+});
+
+// Android back button: pause → resume, results → menu, menu → exit
+if (native) {
+  const App = native.Plugins?.App || native.registerPlugin?.('App');
+  App?.addListener('backButton', () => {
+    if (S.mode === 'race' || S.mode === 'countdown') pauseGame();
+    else if (S.mode === 'paused') doAction('resume');
+    else if (S.mode === 'results') goMenu();
+    else App.exitApp();
+  });
+  document.body.classList.add('native-app');
 }
 
 // mouse use hides the gamepad focus ring
@@ -712,6 +769,7 @@ function frame(now) {
     S.player.syncModel(dt);
   }
   updateCamera(dt);
+  updateWeather(dt);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

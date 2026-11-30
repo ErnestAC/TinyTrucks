@@ -83,6 +83,55 @@ export class Particles {
 }
 
 // ---------------------------------------------------------------------------
+// Rain: streaks in a box that travels with the camera (wrapped, so it never runs out).
+// ---------------------------------------------------------------------------
+export class Rain {
+  constructor(scene, count = 1800) {
+    this.n = count;
+    this.size = { x: 70, y: 40, z: 70 };
+    this.drops = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      this.drops[i * 3] = (Math.random() - 0.5) * this.size.x;
+      this.drops[i * 3 + 1] = Math.random() * this.size.y;
+      this.drops[i * 3 + 2] = (Math.random() - 0.5) * this.size.z;
+    }
+    this.pos = new Float32Array(count * 6);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    this.lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xb8c8dc, transparent: true, opacity: 0.45, depthWrite: false }));
+    this.lines.frustumCulled = false;
+    this.wind = { x: 4, z: 2 };
+    scene.add(this.lines);
+    this.scene = scene;
+  }
+
+  update(dt, cam) {
+    const { x: sx, y: sy, z: sz } = this.size, fall = 38;
+    const d = this.drops, p = this.pos;
+    const wrap = (v, size) => ((((v + size / 2) % size) + size) % size) - size / 2;
+    for (let i = 0; i < this.n; i++) {
+      const k = i * 3;
+      d[k] += this.wind.x * dt;
+      d[k + 2] += this.wind.z * dt;
+      d[k + 1] -= fall * dt;
+      if (d[k + 1] < 0) d[k + 1] += sy;
+      const x = cam.x + wrap(d[k] - cam.x, sx);
+      const z = cam.z + wrap(d[k + 2] - cam.z, sz);
+      const y = cam.y - 12 + d[k + 1];
+      const o = i * 6;
+      p[o] = x; p[o + 1] = y; p[o + 2] = z;
+      p[o + 3] = x - this.wind.x * 0.03; p[o + 4] = y + 1.1; p[o + 5] = z - this.wind.z * 0.03;
+    }
+    this.lines.geometry.attributes.position.needsUpdate = true;
+  }
+
+  dispose() {
+    this.scene.remove(this.lines);
+    this.lines.geometry.dispose();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // WebAudio synth: electric-motor whine, impacts, beeps. Starts on first user gesture.
 // ---------------------------------------------------------------------------
 export class Sound {
@@ -136,7 +185,7 @@ export class Sound {
     this.oscB.frequency.setTargetAtTime(f * 0.501, t, 0.05);
     this.filter.frequency.setTargetAtTime(600 + r * 2600 + throttle * 600, t, 0.05);
     this.motorGain.gain.setTargetAtTime(active && !this.muted ? 0.05 + throttle * 0.07 + r * 0.05 : 0, t, 0.08);
-    const rough = surface === 'dirt' || surface === 'verge' ? 0.5 : 0;
+    const rough = ['dirt', 'verge', 'mud', 'puddle'].includes(surface) ? 0.5 : 0;
     const ng = active && !this.muted ? Math.min(0.25, slip * 0.025 + rough * r * 0.15) : 0;
     this.noiseGain.gain.setTargetAtTime(ng, t, 0.06);
     this.noiseFilter.frequency.setTargetAtTime(rough ? 500 : 1400, t, 0.1);
@@ -152,6 +201,35 @@ export class Sound {
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
     src.connect(f).connect(g).connect(this.master);
     src.start(t, Math.random() * 0.5, 0.3);
+  }
+
+  /** Rolling thunder: low-passed noise with a long, uneven decay. */
+  thunder(strength = 1) {
+    if (!this.ctx || this.muted) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 180;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(0.7 * strength, t + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.25 * strength, t + 0.6);
+    g.gain.exponentialRampToValueAtTime(0.4 * strength, t + 0.9);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 3.2);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t); src.stop(t + 3.3);
+  }
+
+  /** Continuous rain hiss (0 = off). */
+  rain(level) {
+    if (!this.ctx) return;
+    if (!this.rainGain) {
+      const n = this.ctx.createBufferSource(); n.buffer = this.noiseBuf; n.loop = true;
+      const f = this.ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 2500;
+      this.rainGain = this.ctx.createGain(); this.rainGain.gain.value = 0;
+      n.connect(f).connect(this.rainGain).connect(this.master);
+      n.start();
+    }
+    this.rainGain.gain.setTargetAtTime(this.muted ? 0 : level * 0.12, this.ctx.currentTime, 0.3);
   }
 
   beep(freq = 660, dur = 0.15, vol = 0.25) {

@@ -105,3 +105,17 @@ button.big:active { transform: translateY(3px); box-shadow: 0 2px 0 #a35a00; }
   #stick { width: 120px; height: 120px; left: 18px; bottom: 22px; }
   #stick-knob { left: 35px; top: 35px; }
 }
+
+/* Keep HUD and touch controls clear of camera cutouts / rounded corners (phones, the Android app) */
+#hud-left { left: max(18px, var(--safe-area-inset-left, env(safe-area-inset-left))); }
+#hud-right { right: max(14px, var(--safe-area-inset-right, env(safe-area-inset-right))); }
+#hud-speed { right: max(22px, var(--safe-area-inset-right, env(safe-area-inset-right))); }
+#stick { left: max(30px, calc(var(--safe-area-inset-left, env(safe-area-inset-left)) + 12px)); }
+#touch-buttons { right: max(20px, calc(var(--safe-area-inset-right, env(safe-area-inset-right)) + 8px)); }
+.screen { padding-left: max(16px, var(--safe-area-inset-left, env(safe-area-inset-left))); padding-right: max(16px, var(--safe-area-inset-right, env(safe-area-inset-right))); }
+/* The keyboard help is noise inside the phone app */
+.native-app .help { display: none; }
+@media (max-width: 640px), (max-height: 500px) {
+  #hud-speed { right: 50%; }
+  #stick { left: max(18px, calc(var(--safe-area-inset-left, env(safe-area-inset-left)) + 8px)); }
+}
