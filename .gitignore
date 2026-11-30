@@ -2,7 +2,7 @@
 node_modules/
 
 # Generated web bundle for the Android app (`npm run build:web`)
-www/
+
 
 # Packaged builds for internal distribution (`npm run android:dist`)
 dist/

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Tiny Trucks</title>
+  <meta name="theme-color" content="#2f6bff">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    { "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/addons/"
+    } }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="hud-left">
+      <div class="hud-big"><span id="hud-pos">1</span><small id="hud-of">/4</small></div>
+      <div class="hud-label">POSITION</div>
+    </div>
+    <div id="hud-center">
+      <div id="hud-lap">LAP 1/3</div>
+      <div id="hud-time">0:00.000</div>
+      <div id="hud-best">BEST —</div>
+    </div>
+    <div id="hud-right">
+      <canvas id="minimap" width="180" height="180"></canvas>
+    </div>
+    <div id="hud-speed"><span id="hud-kmh">0</span><small> km/h</small></div>
+    <div id="hud-hint">C camera · R reset · Esc pause</div>
+  </div>
+  <div id="countdown" class="hidden"></div>
+  <div id="toast" class="hidden"></div>
+
+  <!-- Touch controls -->
+  <div id="touch" class="hidden">
+    <div id="stick"><div id="stick-knob"></div></div>
+    <div id="touch-buttons">
+      <button type="button" data-touch="brake">◀ BRAKE</button>
+      <button type="button" data-touch="gas">GAS ▶</button>
+    </div>
+  </div>
+
+  <!-- Menus -->
+  <div id="menu" class="screen">
+    <h1>TINY<span>TRUCKS</span></h1>
+    <p class="tag">Radio-controlled racing</p>
+
+    <section>
+      <h2>Vehicle</h2>
+      <div id="car-list" class="card-row"></div>
+      <div id="car-stats"></div>
+    </section>
+
+    <section>
+      <h2>Track</h2>
+      <div id="track-list" class="card-row"></div>
+    </section>
+
+    <section class="opts">
+      <label>Laps <select id="opt-laps" class="focusable"><option>2</option><option selected>3</option><option>5</option></select></label>
+      <label>Opponents <select id="opt-ai" class="focusable"><option>0</option><option>1</option><option>3</option><option selected>5</option><option>7</option></select></label>
+      <label>Difficulty <select id="opt-diff" class="focusable"><option value="0.85">Easy</option><option value="0.95" selected>Normal</option><option value="1.05">Hard</option></select></label>
+    </section>
+
+    <button type="button" id="btn-start" class="big focusable">START RACE</button>
+    <div id="pad-status">🎮 No controller detected — press any button on your gamepad / joystick</div>
+    <div class="help">
+      <b>Keyboard:</b> W/S or ↑/↓ throttle &amp; brake · A/D or ←/→ steer · Space handbrake · C camera · R reset · Esc pause<br>
+      <b>Gamepad:</b> RT/LT throttle &amp; brake (or left stick) · left stick steer · A handbrake · Y camera · B reset · Start pause
+    </div>
+  </div>
+
+  <div id="pause" class="screen hidden">
+    <h1>PAUSED</h1>
+    <button type="button" class="big focusable" data-action="resume">RESUME</button>
+    <button type="button" class="big focusable" data-action="restart">RESTART</button>
+    <button type="button" class="big focusable" data-action="menu">MAIN MENU</button>
+  </div>
+
+  <div id="results" class="screen hidden">
+    <h1>RESULTS</h1>
+    <table id="results-table"><tr><th>Results</th></tr></table>
+    <button type="button" class="big focusable" data-action="restart">RACE AGAIN</button>
+    <button type="button" class="big focusable" data-action="menu">MAIN MENU</button>
+  </div>
+
+  <div id="loading" class="screen"><h1>LOADING…</h1></div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
