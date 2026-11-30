@@ -27,6 +27,7 @@ npm run android:install    # installs on a USB-connected phone (adb) and launche
 Run `npm run android:build` after any change to the game; Android Studio can open `android/` too.
 
 **Internal test builds:** `npm run android:dist` builds the APK and packages it in `dist/android/` for a local app store:
+
 - `tiny-trucks-<version>-debug.apk` and its `.sha256` checksum
 - `metadata.json`: package name, version, SDK levels, size and hash, read from the APK itself
 - `icon-512.png` for the store listing
