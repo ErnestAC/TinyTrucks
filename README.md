@@ -52,6 +52,10 @@ One design is used for the web version and the app. `tools/make-icon-svgs.js` wr
 
 Gamepad rumble is used for crashes and landings where the browser supports it. On touch devices an on-screen stick and gas/brake buttons appear during races.
 
+**Graphics** (menu option, saved per device): *High* (default) or *Performance*. Performance mode renders at up to 1.25× pixel density instead of 2×, uses 1024 px shadows with cheaper filtering, and halves the rain. It's worth it on GPU-heavy tracks on weaker phones; on a Galaxy A13, Playroom Jungle went from 71 to 87 fps.
+
+Race details: start lights on the gantry count down with the race (red one by one, green at GO); tyres leave skid marks tinted to the surface; every car carries a race number (you're #7).
+
 Cameras: chase, far chase, bumper, and **driver's stand**, a fixed spot beside the track that zooms in on your car the way you'd watch a real RC car.
 
 ## Content
@@ -90,10 +94,10 @@ Best laps are saved per track and vehicle in localStorage.
 | `src/physics.js` | Arcade vehicle model (fixed 120 Hz) and car-to-car collisions |
 | `src/tracks.js` | Track definitions and spline sampling, projecting a point onto the track, track meshes, outdoor scenery |
 | `src/scenery.js` | Indoor scenery: room shell, furniture, plush toys, plants and props |
-| `src/vehicles.js` | Vehicle specs and procedural models |
+| `src/vehicles.js` | Vehicle specs and procedural models: rounded lathe tyres, spoked rims, exposed suspension with coil springs, race-number decals. Parts are merged per material with vertex colours, so a car is about 15 draw calls |
 | `src/ai.js` | AI drivers |
 | `src/input.js` | Keyboard, Gamepad API and touch, merged into one control state plus menu events |
-| `src/effects.js` | Dust and smoke particles, rain; WebAudio motor, impact, rain and thunder sounds |
+| `src/effects.js` | Dust and smoke particles, skid marks (one instanced ring buffer), rain; WebAudio motor, impact, rain and thunder sounds |
 | `src/textures.js` | Canvas-generated textures |
 | `tools/` | `build-web.js` (copies the game into `www/` for the app), `make-icon-svgs.js` |
 | `android/` | Capacitor Android project (`MainActivity.java`: immersive mode and keeping the screen awake) |

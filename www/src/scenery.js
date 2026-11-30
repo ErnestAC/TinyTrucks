@@ -157,7 +157,7 @@ export const SCENERY = {
     const place = placer(t, R);
 
     // shag "savanna" rug under the whole circuit
-    const rug = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX + 30, b.maxZ - b.minZ + 30), tex('savanna', 10, 10));
+    const rug = new THREE.Mesh(new THREE.PlaneGeometry(b.maxX - b.minX + 30, b.maxZ - b.minZ + 30), tex('savanna', 10, 10, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
     rug.rotation.x = -Math.PI / 2;
     rug.position.set((b.minX + b.maxX) / 2, -0.045, (b.minZ + b.maxZ) / 2);
     rug.receiveShadow = true;

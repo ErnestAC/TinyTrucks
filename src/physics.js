@@ -218,6 +218,21 @@ export class Car {
     this._progress(p2);
   }
 
+  /**
+   * Re-seat the car after something other than its own physics step moved it (car-to-car
+   * collisions): never inside the ground (e.g. shoved back into a ramp) or outside the walls.
+   */
+  settle() {
+    const p = this.track.project(this.pos.x, this.pos.z, this.hint);
+    this.hint = p.i;
+    if (this.pos.y < p.h) {
+      this.pos.y = p.h;
+      if (this.vel.y < 0) this.vel.y = 0;
+      this.lastGround = p.h;
+    }
+    this._walls(p);
+  }
+
   _walls(p) {
     const tr = this.track;
     const limit = tr.wall - this.halfWidth;
@@ -316,6 +331,7 @@ export function collideCars(cars, onHit) {
       const wa = b.mass / (a.mass + b.mass), wb = a.mass / (a.mass + b.mass);
       a.pos.x -= nx * pen * wa; a.pos.z -= nz * pen * wa;
       b.pos.x += nx * pen * wb; b.pos.z += nz * pen * wb;
+      a.settle(); b.settle();
       const rv = (b.vel.x - a.vel.x) * nx + (b.vel.z - a.vel.z) * nz;
       if (rv < 0) {
         const jImp = (-(1 + 0.4) * rv) / (1 / a.mass + 1 / b.mass);

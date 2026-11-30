@@ -33,7 +33,7 @@ export const VEHICLES = [
   },
   {
     id: 'sct', name: 'Dust Hauler', kind: 'Short Course Truck', body: 'sct',
-    color: 0x43a047, accent: 0x212121, rim: 0x222222,
+    color: 0x43a047, accent: 0x212121, rim: 0xb0b6bd,
     maxSpeed: 29, accel: 19, grip: 7.5, steer: 0.56, offroad: 0.9, bounce: 0.4,
     wheelR: 0.42, wheelW: 0.34, wheelbase: 1.5, track: 1.2, ride: 0.3, knobby: true,
   },
@@ -55,179 +55,325 @@ export function vehicleStats(v) {
 }
 
 // ---------------------------------------------------------------------------
-// Mesh construction
+// Model construction
+//
+// Parts are collected per parent (the sprung `body`, or the unsprung `root`) and per
+// material kind, then merged into one mesh per (parent, kind) with vertex colours.
+// A detailed car is ~15 draw calls instead of ~40.
 // ---------------------------------------------------------------------------
-const matCache = new Map();
-function mat(color, opts = {}) {
-  const key = color + JSON.stringify(opts);
-  if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.1, ...opts }));
-  return matCache.get(key);
-}
-const DARK = () => mat(0x1a1a1a, { roughness: 0.8 });
-const GLASS = () => mat(0x15253a, { roughness: 0.1, metalness: 0.6 });
-const CHROME = () => mat(0xdddddd, { roughness: 0.2, metalness: 0.9 });
+const V3 = THREE.Vector3;
+const KINDS = {
+  paint: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.3 }),
+  matte: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05 }),
+  metal: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.85 }),
+  rubber: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }),
+  glass: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.06, metalness: 0.7 }),
+  light: () => new THREE.MeshBasicMaterial({ vertexColors: true }),
+};
+const kindMats = {};
+const kindMat = (k) => (kindMats[k] ||= KINDS[k]());
+const NO_SHADOW = new Set(['glass', 'light']);
 
-/** Extrude a side profile (points as [z, y]) across the car width. */
-function sideExtrude(points, width, material, bevel = 0.03) {
-  const shape = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: width - bevel * 2, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 4,
-  });
-  geo.rotateY(-Math.PI / 2);
-  geo.translate((width - bevel * 2) / 2, 0, 0);
-  const m = new THREE.Mesh(geo, material);
-  m.castShadow = true;
-  return m;
-}
+class PartList {
+  constructor() { this.parts = []; }
+  add(kind, geo, color, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1]) {
+    const m = new THREE.Matrix4().compose(new V3(...pos), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new V3(...scale));
+    this.parts.push({ kind, geo, color, m });
+  }
+  addM(kind, geo, color, matrix) { this.parts.push({ kind, geo, color, m: matrix }); }
+  box(kind, color, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) { this.add(kind, new THREE.BoxGeometry(w, h, d), color, [x, y, z], [rx, ry, rz]); }
+  /** Cylinder along an axis ('x' | 'y' | 'z'). */
+  cyl(kind, color, r, len, x, y, z, axis = 'y', seg = 14, r2 = r) {
+    const rot = axis === 'x' ? [0, 0, Math.PI / 2] : axis === 'z' ? [Math.PI / 2, 0, 0] : [0, 0, 0];
+    this.add(kind, new THREE.CylinderGeometry(r2, r, len, seg), color, [x, y, z], rot);
+  }
+  /** A flat stripe laid along a profile segment [z, y] -> [z, y], raised by `off` (the body bevel). */
+  stripe(kind, color, width, [z1, y1], [z2, y2], off) {
+    const len = Math.hypot(z2 - z1, y2 - y1);
+    this.box(kind, color, width, 0.012, len, 0, (y1 + y2) / 2 + off, (z1 + z2) / 2, Math.atan2(y1 - y2, z2 - z1));
+  }
+  /** A round bar between two points. */
+  beam(kind, color, a, b, r, seg = 8) {
+    const dir = new V3().subVectors(b, a);
+    const len = dir.length();
+    const q = new THREE.Quaternion().setFromUnitVectors(new V3(0, 1, 0), dir.normalize());
+    const m = new THREE.Matrix4().compose(new V3().addVectors(a, b).multiplyScalar(0.5), q, new V3(1, 1, 1));
+    this.addM(kind, new THREE.CylinderGeometry(r, r, len, seg), color, m);
+  }
+  /** Side profile ([z, y] points) extruded across the width, centred on x = 0. */
+  extrude(kind, color, points, width, bevel = 0.04, y0 = 0) {
+    const shape = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));
+    const depth = Math.max(0.01, width - bevel * 2);
+    const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 6 });
+    geo.rotateY(-Math.PI / 2);
+    geo.translate(depth / 2, y0, 0);
+    this.add(kind, geo, color);
+  }
 
-function box(w, h, d, material, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-  m.position.set(x, y, z);
-  m.castShadow = true;
-  return m;
-}
-
-function cyl(r, len, material, seg = 12) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg), material);
-  m.castShadow = true;
-  return m;
-}
-
-const wheelGeoCache = new Map();
-function wheelGeometries(R, W, knobby) {
-  const key = `${R}|${W}|${knobby}`;
-  if (wheelGeoCache.has(key)) return wheelGeoCache.get(key);
-  // Tire (axis along X)
-  const parts = [new THREE.CylinderGeometry(R * (knobby ? 0.93 : 1), R * (knobby ? 0.93 : 1), W, 24)];
-  if (knobby) {
-    const n = Math.round(14 + R * 10);
-    for (let i = 0; i < n * 2; i++) {
-      // Staggered knobs: alternate left/right half of the tread
-      const k = new THREE.BoxGeometry(R * 0.12, W * 0.45, R * 0.2);
-      k.translate(R * 0.95, i % 2 ? W * 0.25 : -W * 0.25, 0);
-      k.rotateY((i / (n * 2)) * Math.PI * 2);
-      parts.push(k);
+  /** Merge into one mesh per material kind and add them to `parent`. */
+  build(parent, castShadow = true) {
+    const buckets = new Map();
+    for (const p of this.parts) {
+      let g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone();
+      g.clearGroups();
+      g.applyMatrix4(p.m);
+      for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+      const c = new THREE.Color(p.color);
+      const n = g.attributes.position.count, col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      if (!buckets.has(p.kind)) buckets.set(p.kind, []);
+      buckets.get(p.kind).push(g);
+    }
+    for (const [kind, geos] of buckets) {
+      const mesh = new THREE.Mesh(mergeGeometries(geos), kindMat(kind));
+      mesh.castShadow = castShadow && !NO_SHADOW.has(kind);
+      parent.add(mesh);
     }
   }
-  // Built with the axle along Y, then turned so the axle runs along X
-  const tire = mergeGeometries(parts.map((g) => g.toNonIndexed()));
-  tire.rotateZ(Math.PI / 2);
-  // Rim face: hub disc + spokes so rotation is visible
-  const spokes = [];
-  for (let i = 0; i < 5; i++) {
-    const s = new THREE.BoxGeometry(W * 1.1, R * 0.5, R * 0.1);
-    s.translate(0, R * 0.25, 0);
-    s.rotateX((i / 5) * Math.PI * 2);
-    spokes.push(s);
+}
+
+// ---------------------------------------------------------------------------
+// Wheels: rounded tyre (lathe profile with bulging sidewalls), optional knobbly tread,
+// 6-spoke rim with its face on the outside of the car, hex hub nut.
+// ---------------------------------------------------------------------------
+const wheelCache = new Map();
+function wheelGeometries(spec) {
+  const R = spec.wheelR, W = spec.wheelW, knobby = spec.knobby;
+  const key = `${R}|${W}|${knobby}|${spec.rim}`;
+  if (wheelCache.has(key)) return wheelCache.get(key);
+  const tyre = new PartList(), rim = new PartList();
+  const Ri = R * 0.64, h = W / 2, Ro = knobby ? R * 0.93 : R;
+  const prof = [[Ri, -h], [Ro * 0.88, -h], [Ro * 0.97, -h * 0.82], [Ro, -h * 0.5], [Ro, h * 0.5], [Ro * 0.97, h * 0.82], [Ro * 0.88, h], [Ri, h]];
+  const lathe = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 30);
+  tyre.add('rubber', lathe, 0x1c1c1c, [0, 0, 0], [0, 0, Math.PI / 2]); // axle along X
+  if (knobby) {
+    const n = Math.round(16 + R * 12);
+    for (let i = 0; i < n * 2; i++) {
+      const a = (i / (n * 2)) * Math.PI * 2, side = i % 2 ? 1 : -1;
+      // knob: radial block on the tread, staggered left/right; built around the X axle
+      tyre.add('rubber', new THREE.BoxGeometry(W * 0.42, R * 0.13, R * 0.2), 0x222222,
+        [side * W * 0.24, Math.cos(a) * R * 0.955, Math.sin(a) * R * 0.955], [a, 0, 0]);
+    }
+  } else {
+    // slick: a thin lighter band so rotation is still readable
+    tyre.add('rubber', new THREE.CylinderGeometry(R * 1.001, R * 1.001, W * 0.06, 30, 1, true), 0x3a3a3a, [W * 0.3, 0, 0], [0, 0, Math.PI / 2]);
   }
-  const hub = new THREE.CylinderGeometry(R * 0.6, R * 0.6, W * 1.06, 18);
-  hub.rotateZ(Math.PI / 2);
-  const spokeGeo = mergeGeometries(spokes.map((g) => g.toNonIndexed()));
-  const res = { tire, hub, spokes: spokeGeo };
-  wheelGeoCache.set(key, res);
+  // Rim: barrel + outer face (on +X) with 6 spokes + hex nut
+  rim.add('metal', new THREE.CylinderGeometry(Ri, Ri, W * 0.86, 22, 1, true), 0x8a8f96, [0, 0, 0], [0, 0, Math.PI / 2]);
+  rim.add('metal', new THREE.TorusGeometry(Ri * 0.96, Ri * 0.08, 6, 22), spec.rim, [W * 0.43, 0, 0], [0, Math.PI / 2, 0]);
+  rim.add('metal', new THREE.CylinderGeometry(Ri * 0.92, Ri * 0.92, 0.01, 22), 0x2a2d31, [W * 0.36, 0, 0], [0, 0, Math.PI / 2]);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    rim.add('metal', new THREE.BoxGeometry(W * 0.12, Ri * 0.82, Ri * 0.17), spec.rim,
+      [W * 0.4, Math.cos(a) * Ri * 0.46, Math.sin(a) * Ri * 0.46], [a, 0, 0]);
+  }
+  rim.add('metal', new THREE.CylinderGeometry(Ri * 0.26, Ri * 0.26, W * 0.2, 6), 0xd8dde3, [W * 0.44, 0, 0], [0, 0, Math.PI / 2]);
+  const res = { tyre, rim };
+  wheelCache.set(key, res);
   return res;
 }
 
-function makeWheel(spec) {
-  const { tire, hub, spokes } = wheelGeometries(spec.wheelR, spec.wheelW, spec.knobby);
-  const pivot = new THREE.Group();   // steering (Y rotation)
-  const spin = new THREE.Group();    // rolling (X rotation)
-  pivot.add(spin);
-  const t = new THREE.Mesh(tire, mat(0x161616, { roughness: 0.95 }));
-  t.castShadow = true;
-  const h = new THREE.Mesh(hub, mat(0x2b2b2b, { roughness: 0.6 }));
-  const s = new THREE.Mesh(spokes, mat(spec.rim, { roughness: 0.3, metalness: 0.6 }));
-  spin.add(t, h, s);
+function makeWheel(spec, outerSign) {
+  const pivot = new THREE.Group(); // steering
+  const spin = new THREE.Group();  // rolling about X
+  const flip = new THREE.Group();  // puts the rim face on the outside
+  if (outerSign < 0) flip.rotation.y = Math.PI;
+  pivot.add(spin); spin.add(flip);
+  const { tyre, rim } = wheelGeometries(spec);
+  tyre.build(flip); rim.build(flip);
   return { pivot, spin };
 }
 
-/** Build a vehicle model. Returns { root, body, wheels:[{pivot, spin, front, side}] }. */
-export function buildVehicle(spec, colorOverride) {
-  const root = new THREE.Group();
-  const body = new THREE.Group();       // pitches / rolls with suspension
-  root.add(body);
-  const main = mat(colorOverride ?? spec.color, { roughness: 0.35, metalness: 0.25 });
-  const accent = mat(spec.accent, { roughness: 0.4 });
-  const R = spec.wheelR;
-  const add = (m) => (body.add(m), m);
+// ---------------------------------------------------------------------------
+// Race-number decal (door panel): stripes + number roundel, drawn on a canvas.
+// ---------------------------------------------------------------------------
+const decalCache = new Map();
+function decalMaterial(number, accent, dark) {
+  const key = `${number}|${accent}|${dark}`;
+  if (decalCache.has(key)) return decalCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 96;
+  const g = c.getContext('2d');
+  const acc = '#' + new THREE.Color(accent).getHexString();
+  // two speed stripes
+  g.fillStyle = acc;
+  g.beginPath(); g.moveTo(0, 30); g.lineTo(150, 30); g.lineTo(138, 46); g.lineTo(0, 46); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.85)';
+  g.beginPath(); g.moveTo(0, 52); g.lineTo(132, 52); g.lineTo(124, 62); g.lineTo(0, 62); g.fill();
+  // number roundel
+  g.fillStyle = '#ffffff';
+  g.beginPath(); g.arc(196, 48, 40, 0, Math.PI * 2); g.fill();
+  g.lineWidth = 6; g.strokeStyle = dark; g.stroke();
+  g.fillStyle = dark;
+  g.font = 'bold 54px "Arial Black", Arial, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(String(number), 196, 51);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.4, roughness: 0.35, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  decalCache.set(key, mat);
+  return mat;
+}
 
+/** Number decals on both sides of the body at half-width `hw`. */
+function addDecals(body, mat, hw, y, z, w = 0.9, h = 0.34) {
+  for (const s of [-1, 1]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    m.position.set(s * (hw + 0.004), y, z);
+    m.rotation.y = s * Math.PI / 2;
+    body.add(m);
+  }
+}
+
+/** Exposed RC suspension for one corner: lower A-arm, shock with coil spring. (root coords) */
+function corner(P, spec, side, front, { towerY, innerX, springColor }) {
+  const R = spec.wheelR, tw = spec.track * (spec.body === 'buggy' && !front ? 1.08 : 1);
+  const z = (front ? 1 : -1) * spec.wheelbase / 2;
+  const hub = new V3(side * (tw / 2 - spec.wheelW * 0.5), R - 0.03, z);
+  const inner = new V3(side * innerX, R - 0.06, z);
+  P.beam('matte', 0x1d1f22, inner, hub, 0.028);
+  P.beam('matte', 0x1d1f22, new V3(inner.x, inner.y + 0.12, z), new V3(hub.x * 0.92, hub.y + 0.1, z), 0.02); // upper link
+  const top = new V3(side * innerX * 1.25, towerY, z + (front ? -0.06 : 0.06));
+  const bot = new V3().lerpVectors(inner, hub, 0.72).add(new V3(0, 0.03, 0));
+  P.beam('metal', 0xc8ccd2, top, bot, 0.026);
+  // coil spring: stacked rings around the upper part of the shock
+  const dir = new V3().subVectors(bot, top);
+  const q = new THREE.Quaternion().setFromUnitVectors(new V3(0, 0, 1), dir.clone().normalize());
+  for (let i = 0; i < 7; i++) {
+    const p = new V3().copy(top).addScaledVector(dir, 0.12 + i * 0.1);
+    P.addM('paint', new THREE.TorusGeometry(0.05, 0.013, 4, 10), springColor, new THREE.Matrix4().compose(p, q, new V3(1, 1, 1)));
+  }
+}
+
+/**
+ * Build a vehicle model. Returns { root, body, wheels:[{pivot, spin, front, side}] }.
+ * opts.number: race number on the doors (default 7 — the player's number, as on the app icon).
+ */
+export function buildVehicle(spec, colorOverride, opts = {}) {
+  const root = new THREE.Group();
+  const body = new THREE.Group(); // sprung: pitches / rolls / bounces
+  root.add(body);
   body.position.y = spec.ride;
+  const B = new PartList(), Rt = new PartList();
+  const main = colorOverride ?? spec.color, acc = spec.accent, R = spec.wheelR;
+  const dark = 0x1d1f22, chrome = 0xdfe3e8;
+  const number = opts.number ?? 7;
+  const lightW = 0xfff4d2, lightR = 0xff2a2a;
+  const decalDark = '#1a2a52';
+  const yW = R - spec.ride; // wheel-centre height in body coords
+
+  // Fender lip around each wheel (half torus facing outwards)
+  const arches = (hw, tube, color = dark, kind = 'matte') => {
+    for (const zf of [1, -1]) for (const s of [-1, 1]) {
+      B.add(kind, new THREE.TorusGeometry(R + 0.03, tube, 6, 18, Math.PI), color, [s * hw, yW, zf * spec.wheelbase / 2], [0, Math.PI / 2, 0]);
+    }
+  };
+  const bodyClips = (pts) => pts.forEach(([x, y, z]) => B.cyl('metal', 0xf2f2f2, 0.018, 0.08, x, y, z, 'y', 6));
+
   switch (spec.body) {
     case 'touring':
     case 'drift': {
-      const wide = spec.body === 'drift' ? 1.12 : 1.0;
-      add(sideExtrude([[-1.08, 0.02], [1.04, 0.02], [1.1, 0.2], [1.0, 0.32], [0.42, 0.38], [-0.9, 0.42], [-1.1, 0.38]], 1.0 * wide, main));
-      add(sideExtrude([[0.46, 0.36], [0.06, 0.64], [-0.5, 0.65], [-0.86, 0.41]], 0.86 * wide, GLASS(), 0.02));
-      add(sideExtrude([[0.04, 0.62], [-0.48, 0.63], [-0.46, 0.68], [0.02, 0.67]], 0.88 * wide, main, 0.02));
-      // stripe
-      add(box(0.18, 0.02, 2.0, accent, 0, 0.445, 0)).position.set(0, 0.43, 0.05);
-      // wing
-      const wingW = spec.body === 'drift' ? 1.25 : 1.0;
-      add(box(wingW, 0.04, 0.3, accent, 0, 0.66, -0.98));
-      add(box(0.05, 0.22, 0.12, DARK(), -0.3, 0.52, -0.96));
-      add(box(0.05, 0.22, 0.12, DARK(), 0.3, 0.52, -0.96));
-      // lights
-      add(box(0.25, 0.07, 0.05, mat(0xffffee, { emissive: 0xffffcc, emissiveIntensity: 0.6 }), -0.3, 0.24, 1.08));
-      add(box(0.25, 0.07, 0.05, mat(0xffffee, { emissive: 0xffffcc, emissiveIntensity: 0.6 }), 0.3, 0.24, 1.08));
-      add(box(0.25, 0.07, 0.05, mat(0xff2222, { emissive: 0xff0000, emissiveIntensity: 0.5 }), -0.32, 0.34, -1.1));
-      add(box(0.25, 0.07, 0.05, mat(0xff2222, { emissive: 0xff0000, emissiveIntensity: 0.5 }), 0.32, 0.34, -1.1));
-      if (spec.body === 'drift') {
-        // wide fender flares
-        for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(box(0.12, 0.14, 0.7, main, sx * 0.62, 0.26, sz * 0.68));
+      const wide = spec.body === 'drift' ? 1.12 : 1;
+      const hw = 0.5 * wide;
+      B.extrude('paint', main, [[-1.07, 0.04], [-1.1, 0.18], [-1.06, 0.36], [-0.9, 0.42], [0.38, 0.39], [0.85, 0.33], [1.05, 0.26], [1.1, 0.14], [1.06, 0.04]], 1.0 * wide, 0.05);
+      B.extrude('glass', 0x24406e, [[-0.86, 0.41], [-0.52, 0.66], [0.02, 0.66], [0.44, 0.39]], 0.84 * wide, 0.02);
+      B.extrude('paint', main, [[-0.5, 0.64], [-0.48, 0.69], [0.0, 0.69], [0.03, 0.64]], 0.86 * wide, 0.02);
+      // stripes: one along the roof, one laid on the sloping bonnet (0.38,0.39) -> (1.05,0.26)
+      B.box('paint', acc, 0.16, 0.012, 0.5, 0, 0.714, -0.24); // roof top = 0.69 + 0.02 bevel
+      // bonnet stripe follows both profile segments (the bonnet kinks at z = 0.85)
+      B.stripe('paint', acc, 0.16, [0.38, 0.39], [0.85, 0.33], 0.056);
+      B.stripe('paint', acc, 0.16, [0.85, 0.33], [1.05, 0.26], 0.056);
+      B.box('matte', dark, 0.96 * wide, 0.03, 0.18, 0, 0.04, 1.1); // splitter
+      for (const s of [-1, 1]) B.box('matte', dark, 0.04, 0.06, 1.2, s * (hw + 0.03), 0.06, 0); // side skirts
+      B.box('matte', dark, 0.5, 0.08, 0.02, 0, 0.17, 1.115); // grille
+      for (const s of [-1, 1]) {
+        B.box('light', lightW, 0.24, 0.055, 0.04, s * 0.3, 0.27, 1.07, -0.35);
+        B.box('light', lightR, 0.22, 0.055, 0.03, s * 0.32, 0.36, -1.1);
+        B.box('paint', main, 0.1, 0.06, 0.06, s * (0.47 * wide), 0.5, 0.3); // mirrors
+        B.box('matte', dark, 0.06, 0.02, 0.03, s * (0.42 * wide), 0.48, 0.3);
       }
+      B.cyl('metal', chrome, 0.04, 0.14, 0.3, 0.1, -1.1, 'z', 10);
+      // rear wing
+      const wingW = spec.body === 'drift' ? 1.2 : 1.0;
+      B.box('paint', acc, wingW, 0.03, 0.27, 0, 0.72, -0.98, -0.1);
+      for (const s of [-1, 1]) {
+        B.box('paint', acc, 0.02, 0.15, 0.32, s * wingW / 2, 0.7, -0.98);
+        B.box('matte', dark, 0.04, 0.26, 0.08, s * 0.3, 0.56, -0.95);
+      }
+      // drift car: chunky widebody arches in body colour; touring: slim black lips
+      if (spec.body === 'drift') arches(hw + 0.02, 0.07, main, 'paint'); else arches(hw + 0.01, 0.028);
+      addDecals(body, decalMaterial(number, acc, decalDark), hw + 0.05, 0.24, -0.08, 0.86, 0.3);
       break;
     }
     case 'rally': {
-      add(sideExtrude([[-0.95, 0.02], [0.98, 0.02], [1.04, 0.22], [0.93, 0.34], [0.35, 0.4], [-0.95, 0.43]], 1.0, main));
-      add(sideExtrude([[0.38, 0.38], [0.0, 0.7], [-0.84, 0.72], [-0.95, 0.41]], 0.9, GLASS(), 0.02));
-      add(sideExtrude([[-0.02, 0.69], [-0.86, 0.71], [-0.86, 0.75], [-0.02, 0.73]], 0.92, main, 0.02));
-      add(box(1.02, 0.12, 0.9, accent, 0, 0.16, 0.25)); // livery band
-      add(box(0.25, 0.06, 0.3, DARK(), 0, 0.78, -0.25)); // roof scoop
-      add(box(0.9, 0.05, 0.18, accent, 0, 0.74, -0.98)); // roof wing
-      const lampM = mat(0xfff8c0, { emissive: 0xffee88, emissiveIntensity: 0.9 });
-      for (let i = 0; i < 4; i++) {
-        const l = cyl(0.07, 0.05, lampM, 10);
-        l.rotation.x = Math.PI / 2;
-        l.position.set(-0.33 + i * 0.22, 0.34, 1.02);
-        add(l);
+      const hw = 0.5;
+      B.extrude('paint', main, [[-0.95, 0.04], [-0.98, 0.22], [-0.95, 0.43], [0.35, 0.41], [0.88, 0.34], [1.02, 0.24], [1.03, 0.06]], 1.0, 0.05);
+      B.extrude('glass', 0x24406e, [[-0.94, 0.42], [-0.84, 0.72], [0.0, 0.72], [0.38, 0.4]], 0.9, 0.02);
+      B.extrude('paint', main, [[-0.86, 0.7], [-0.86, 0.75], [-0.02, 0.75], [0.0, 0.7]], 0.92, 0.02);
+      B.box('paint', acc, 1.04, 0.1, 1.7, 0, 0.13, 0.05); // lower livery band
+      B.box('matte', dark, 0.26, 0.07, 0.32, 0, 0.79, -0.28); // roof scoop
+      B.box('paint', acc, 0.92, 0.04, 0.2, 0, 0.78, -0.97); // roof spoiler
+      // bonnet light pod
+      B.box('matte', dark, 0.92, 0.12, 0.08, 0, 0.36, 1.03);
+      for (let i = 0; i < 4; i++) B.cyl('light', 0xfff3b0, 0.065, 0.03, -0.33 + i * 0.22, 0.36, 1.075, 'z', 12);
+      for (const s of [-1, 1]) {
+        B.box('light', lightR, 0.18, 0.06, 0.03, s * 0.34, 0.36, -0.97);
+        B.box('matte', dark, 0.24, 0.2, 0.02, s * 0.42, 0.02, -0.78); // mud flaps
+        B.box('paint', main, 0.09, 0.06, 0.06, s * 0.48, 0.52, 0.3);
       }
-      for (const sx of [-1, 1]) add(box(0.22, 0.2, 0.02, DARK(), sx * 0.45, 0.02, -0.75)); // mudflaps
+      B.cyl('metal', chrome, 0.045, 0.14, -0.3, 0.1, -1.0, 'z', 10);
+      arches(hw + 0.01, 0.03);
+      addDecals(body, decalMaterial(number, acc, decalDark), hw + 0.05, 0.27, -0.12, 0.82, 0.3);
       break;
     }
     case 'sct':
     case 'monster': {
       const mono = spec.body === 'monster';
-      const s = mono ? 0.95 : 1.0;
-      const g = new THREE.Group();
-      g.add(sideExtrude([[-1.1, 0.0], [1.12, 0.0], [1.15, 0.3], [0.95, 0.46], [0.45, 0.5], [-1.12, 0.5]], 1.2, main));
-      g.add(sideExtrude([[0.47, 0.48], [0.2, 0.84], [-0.4, 0.86], [-0.46, 0.48]], 1.02, GLASS(), 0.02));
-      g.add(sideExtrude([[0.18, 0.82], [-0.42, 0.84], [-0.42, 0.9], [0.18, 0.88]], 1.06, main, 0.02));
-      g.add(box(1.0, 0.06, 0.6, DARK(), 0, 0.5, -0.78)); // bed liner
-      g.add(box(1.24, 0.1, 1.6, accent, 0, 0.18, 0)); // side band
-      g.add(box(1.0, 0.18, 0.08, accent, 0, 0.12, 1.17)); // bumper
-      const lightM = mat(0xfffbe0, { emissive: 0xffffaa, emissiveIntensity: 0.6 });
-      g.add(box(0.2, 0.08, 0.03, lightM, -0.38, 0.34, 1.15));
-      g.add(box(0.2, 0.08, 0.03, lightM, 0.38, 0.34, 1.15));
-      if (mono) {
-        // roof light bar
-        for (let i = 0; i < 4; i++) g.add(box(0.12, 0.08, 0.08, lightM, -0.27 + i * 0.18, 0.95, 0.08));
+      const k = mono ? 0.95 : 1;
+      const hw = 0.62 * k;
+      const S = (pts) => pts.map(([z, y]) => [z * k, y * k]);
+      B.extrude('paint', main, S([[-1.12, 0.0], [-1.14, 0.3], [-1.12, 0.5], [0.45, 0.5], [0.95, 0.46], [1.14, 0.32], [1.15, 0.02]]), 1.24 * k, 0.05);
+      B.extrude('glass', 0x24406e, S([[-0.46, 0.49], [-0.4, 0.86], [0.2, 0.86], [0.47, 0.49]]), 1.04 * k, 0.02);
+      B.extrude('paint', main, S([[-0.42, 0.84], [-0.42, 0.9], [0.18, 0.9], [0.18, 0.84]]), 1.08 * k, 0.02);
+      B.box('matte', dark, 1.04 * k, 0.05, 0.6 * k, 0, 0.5 * k, -0.78 * k); // bed liner
+      B.box('paint', acc, 1.26 * k, 0.09, 1.5 * k, 0, 0.17 * k, 0.05); // side band
+      for (const s of [-1, 1]) {
+        B.box('light', lightW, 0.2, 0.08, 0.03, s * 0.38 * k, 0.34 * k, 1.155 * k);
+        B.box('light', lightR, 0.12, 0.12, 0.03, s * 0.5 * k, 0.32 * k, -1.14 * k);
       }
-      g.traverse((o) => (o.castShadow = true));
-      g.scale.setScalar(s);
-      body.add(g);
       if (mono) {
-        // Exposed chassis + shocks hang below the body
-        root.add(box(0.5, 0.12, 2.0, DARK(), 0, spec.wheelR, 0));
-        for (const sz of [-1, 1]) {
-          const axle = cyl(0.06, spec.track, DARK(), 8);
-          axle.rotation.z = Math.PI / 2;
-          axle.position.set(0, spec.wheelR, (sz * spec.wheelbase) / 2);
-          root.add(axle);
-          for (const sx of [-1, 1]) {
-            const shock = cyl(0.05, 0.6, mat(0xffd600, { metalness: 0.5 }), 8);
-            shock.position.set(sx * 0.35, spec.wheelR + 0.32, (sz * spec.wheelbase) / 2);
-            shock.rotation.z = sx * 0.4;
-            root.add(shock);
+        B.box('matte', dark, 0.7, 0.06, 0.1, 0, 0.92, 0.08);
+        for (let i = 0; i < 4; i++) B.box('light', 0xfff3b0, 0.12, 0.08, 0.04, -0.27 + i * 0.18, 0.97, 0.1); // roof light bar
+        B.box('metal', chrome, 1.1, 0.12, 0.08, 0, 0.1, 1.18); // chrome bumpers
+        B.box('metal', chrome, 1.1, 0.12, 0.08, 0, 0.1, -1.12);
+      } else {
+        // bull bar + spare wheel in the bed
+        B.add('metal', new THREE.TorusGeometry(0.35, 0.035, 6, 16, Math.PI), chrome, [0, 0.12, 1.18], [0, 0, 0]);
+        B.box('metal', chrome, 0.9, 0.05, 0.05, 0, 0.12, 1.18);
+        B.add('rubber', new THREE.TorusGeometry(0.2, 0.08, 8, 18), 0x1c1c1c, [0, 0.6, -0.8], [Math.PI / 2, 0, 0]);
+        B.cyl('metal', spec.rim, 0.13, 0.08, 0, 0.6, -0.8, 'y', 12);
+      }
+      bodyClips([[0.35, 0.53 * k, 0.75 * k], [-0.35, 0.53 * k, 0.75 * k], [0.35, 0.53 * k, -1.0 * k], [-0.35, 0.53 * k, -1.0 * k]]);
+      arches(hw + 0.02, mono ? 0.05 : 0.06, mono ? dark : acc);
+      addDecals(body, decalMaterial(number, mono ? 0xffd600 : 0xffffff, decalDark), hw + 0.05, 0.3 * k, 0.05, 0.95, 0.36);
+      if (mono) {
+        // exposed chassis: rails, axles, 4-link bars and dual shocks per corner
+        const yA = R;
+        for (const s of [-1, 1]) Rt.box('matte', dark, 0.08, 0.1, 2.05, s * 0.28, yA + 0.12, 0);
+        for (const zf of [1, -1]) {
+          const z = zf * spec.wheelbase / 2;
+          Rt.cyl('metal', 0x9aa0a6, 0.07, spec.track * 0.86, 0, yA, z, 'x', 10);
+          Rt.cyl('metal', 0x9aa0a6, 0.16, 0.22, 0, yA, z, 'x', 14); // diff
+          for (const s of [-1, 1]) {
+            Rt.beam('matte', dark, new V3(s * 0.25, yA + 0.12, z - zf * 0.55), new V3(s * 0.32, yA + 0.02, z), 0.03); // links
+            for (const o of [-0.09, 0.09]) {
+              const top = new V3(s * 0.34, yA + 0.85, z + o), bot = new V3(s * (spec.track * 0.38), yA + 0.05, z + o);
+              Rt.beam('metal', 0xc8ccd2, top, bot, 0.035);
+              const dir = new V3().subVectors(bot, top), q = new THREE.Quaternion().setFromUnitVectors(new V3(0, 0, 1), dir.clone().normalize());
+              for (let i = 0; i < 8; i++) Rt.addM('paint', new THREE.TorusGeometry(0.07, 0.016, 4, 10), 0xffd600, new THREE.Matrix4().compose(new V3().copy(top).addScaledVector(dir, 0.08 + i * 0.075), q, new V3(1, 1, 1)));
+            }
           }
         }
       }
@@ -235,51 +381,51 @@ export function buildVehicle(spec, colorOverride) {
     }
     case 'buggy':
     default: {
-      add(box(0.6, 0.06, 2.0, DARK(), 0, 0.03, 0)); // chassis plate
-      add(sideExtrude([[-0.75, 0.05], [0.8, 0.05], [1.0, 0.12], [0.42, 0.3], [-0.05, 0.44], [-0.45, 0.42], [-0.75, 0.26]], 0.72, main));
-      add(sideExtrude([[0.15, 0.36], [-0.05, 0.48], [-0.35, 0.48], [-0.3, 0.38]], 0.5, GLASS(), 0.02));
-      add(box(0.9, 0.06, 0.14, DARK(), 0, 0.1, 1.05)); // front bumper
-      // big rear wing
-      add(box(1.1, 0.03, 0.45, accent, 0, 0.72, -0.85)).rotation.x = -0.12;
-      add(box(0.03, 0.12, 0.45, accent, -0.55, 0.68, -0.85));
-      add(box(0.03, 0.12, 0.45, accent, 0.55, 0.68, -0.85));
-      add(box(0.04, 0.4, 0.06, DARK(), -0.2, 0.5, -0.75));
-      add(box(0.04, 0.4, 0.06, DARK(), 0.2, 0.5, -0.75));
-      // suspension arms
-      for (const sz of [-1, 1]) for (const sx of [-1, 1]) {
-        const arm = box(0.5, 0.04, 0.1, DARK(), sx * 0.3, spec.wheelR - spec.ride, (sz * spec.wheelbase) / 2);
-        add(arm);
+      B.box('matte', dark, 0.62, 0.05, 2.05, 0, 0.03, 0); // chassis plate
+      B.extrude('paint', main, [[-0.75, 0.05], [-0.78, 0.24], [-0.45, 0.42], [-0.05, 0.46], [0.42, 0.32], [1.02, 0.12], [0.86, 0.05]], 0.72, 0.05);
+      B.extrude('glass', 0x24406e, [[-0.34, 0.39], [-0.3, 0.52], [-0.02, 0.52], [0.18, 0.39]], 0.5, 0.02);
+      B.box('paint', acc, 0.12, 0.012, 0.58, 0, 0.276, 0.72, Math.atan2(0.2, 0.6)); // nose stripe on the slope (0.42,0.32) -> (1.02,0.12)
+      B.box('matte', dark, 0.95, 0.06, 0.16, 0, 0.1, 1.08); // front bumper
+      // big rear wing with endplates
+      B.box('paint', acc, 1.12, 0.03, 0.46, 0, 0.8, -0.86, -0.15);
+      for (const s of [-1, 1]) {
+        B.box('paint', acc, 0.03, 0.16, 0.48, s * 0.56, 0.76, -0.86);
+        B.box('matte', dark, 0.04, 0.42, 0.07, s * 0.2, 0.56, -0.76);
       }
-      // motor can
-      const motor = cyl(0.1, 0.3, CHROME(), 12);
-      motor.rotation.x = Math.PI / 2;
-      motor.position.set(0, 0.2, -0.6);
-      add(motor);
+      // motor + pinion, battery hatch
+      B.cyl('metal', 0xb0b8c0, 0.1, 0.32, 0, 0.18, -0.55, 'z', 14);
+      B.cyl('paint', 0xd32f2f, 0.105, 0.1, 0, 0.18, -0.42, 'z', 14); // heatsink band
+      B.box('light', lightR, 0.06, 0.04, 0.02, 0.12, 0.3, -0.76);
+      bodyClips([[0.2, 0.34, 0.6], [-0.2, 0.34, 0.6], [0.24, 0.42, -0.5], [-0.24, 0.42, -0.5]]);
+      // shock towers + exposed suspension
+      for (const zf of [1, -1]) Rt.box('matte', dark, 0.62, 0.32, 0.04, 0, spec.ride + 0.26, zf * (spec.wheelbase / 2 - 0.08));
+      for (const front of [true, false]) for (const s of [-1, 1]) corner(Rt, spec, s, front, { towerY: spec.ride + 0.4, innerX: 0.17, springColor: acc });
+      addDecals(body, decalMaterial(number, acc, decalDark), 0.36 + 0.05, 0.22, 0.05, 0.62, 0.24);
       break;
     }
   }
 
-  // RC antenna with a little flag
-  const antH = spec.body === 'monster' ? 0.9 : 0.75;
-  const ant = cyl(0.012, antH, DARK(), 5);
-  const antBase = spec.body === 'monster' || spec.body === 'sct' ? [0.42, 0.55, -0.3] : [0.3, 0.4, -0.4];
-  ant.position.set(antBase[0], antBase[1] + antH / 2, antBase[2]);
-  add(ant);
-  const flag = box(0.015, 0.07, 0.07, mat(spec.accent), antBase[0], antBase[1] + antH - 0.03, antBase[2] - 0.04);
-  add(flag);
+  // RC antenna with a pennant streaming backwards (like the app icon)
+  const antH = spec.body === 'monster' ? 0.95 : 0.8;
+  const tall = spec.body === 'monster' || spec.body === 'sct';
+  const [ax, ay, az] = tall ? [0.42, 0.52, -0.3] : spec.body === 'buggy' ? [0.26, 0.3, -0.62] : [0.3, 0.4, -0.45];
+  B.cyl('matte', 0x111111, 0.011, antH, ax, ay + antH / 2, az, 'y', 5);
+  B.cyl('matte', 0x111111, 0.022, 0.025, ax, ay + antH, az, 'y', 6);
+  B.box('paint', 0xff3b4f, 0.006, 0.08, 0.14, ax, ay + antH - 0.06, az - 0.08, 0.12);
+
+  B.build(body);
+  Rt.build(root);
 
   // Wheels
   const wheels = [];
   for (const front of [true, false]) {
     for (const side of [-1, 1]) {
-      const w = makeWheel(spec);
-      // buggies run a wider rear track
       const tw = spec.body === 'buggy' && !front ? spec.track * 1.08 : spec.track;
+      const w = makeWheel(spec, side);
       w.pivot.position.set((side * tw) / 2, R, ((front ? 1 : -1) * spec.wheelbase) / 2);
       root.add(w.pivot);
       wheels.push({ ...w, front, side });
     }
   }
-  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
   return { root, body, wheels };
 }

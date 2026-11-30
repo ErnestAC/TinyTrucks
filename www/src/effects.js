@@ -49,9 +49,10 @@ export class Particles {
   emit(x, y, z, vx, vy, vz, color, size, life, grow = 1.5, alpha = 0.6) {
     const i = this.next;
     this.next = (this.next + 1) % this.max;
-    this.pos.set([x, y, z], i * 3);
-    this.vel.set([vx, vy, vz], i * 3);
-    this.col.set([color.r, color.g, color.b], i * 3);
+    const k = i * 3; // direct writes: no temporary arrays per particle
+    this.pos[k] = x; this.pos[k + 1] = y; this.pos[k + 2] = z;
+    this.vel[k] = vx; this.vel[k + 1] = vy; this.vel[k + 2] = vz;
+    this.col[k] = color.r; this.col[k + 1] = color.g; this.col[k + 2] = color.b;
     this.size[i] = size;
     this.grow[i] = grow;
     this.life[i] = life;
@@ -80,6 +81,42 @@ export class Particles {
   }
 
   clear() { this.life.fill(0); this.alpha.fill(0); }
+}
+
+// ---------------------------------------------------------------------------
+// Skid marks: a ring buffer of flat dark quads (one draw call for all of them).
+// ---------------------------------------------------------------------------
+export class SkidMarks {
+  constructor(scene, max = 1400) {
+    this.max = max;
+    this.next = 0;
+    const geo = new THREE.PlaneGeometry(1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.mesh = new THREE.InstancedMesh(geo, mat, max);
+    this.mesh.count = 0;
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 1;
+    this.mesh.setColorAt(0, new THREE.Color()); // allocate instanceColor
+    scene.add(this.mesh);
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._c = new THREE.Color();
+    this._p = new THREE.Vector3(); this._s = new THREE.Vector3();
+  }
+
+  /** A mark segment from (x1,z1) to (x2,z2) at height y. */
+  add(x1, z1, x2, z2, y, width, color) {
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    this._q.setFromEuler(this._e.set(0, Math.atan2(x2 - x1, z2 - z1), 0));
+    this._m.compose(this._p.set((x1 + x2) / 2, y, (z1 + z2) / 2), this._q, this._s.set(width, 1, len + 0.04));
+    this.mesh.setMatrixAt(this.next, this._m);
+    this.mesh.setColorAt(this.next, this._c.set(color));
+    this.next = (this.next + 1) % this.max;
+    this.mesh.count = Math.min(this.max, this.mesh.count + 1);
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  clear() { this.mesh.count = 0; this.next = 0; }
 }
 
 // ---------------------------------------------------------------------------

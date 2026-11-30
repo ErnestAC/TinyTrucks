@@ -4,7 +4,7 @@ import { TRACKS, Track } from './tracks.js';
 import { Car, collideCars } from './physics.js';
 import { AIDriver } from './ai.js';
 import { Input } from './input.js';
-import { Particles, Sound, Rain } from './effects.js';
+import { Particles, Sound, Rain, SkidMarks } from './effects.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -22,16 +22,46 @@ const store = {
 // Renderer / scene
 // ---------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+// Graphics quality: 'high' (default) or 'perf' (Performance mode for weaker phones), saved per device
+const GFX = {
+  high: { pixelRatio: 2, shadowMap: 2048, softShadows: true, rain: 1800 },
+  perf: { pixelRatio: 1.25, shadowMap: 1024, softShadows: false, rain: 900 },
+};
+let gfxMode = (() => { try { return localStorage.getItem('tinytrucks.gfx') === '"perf"' ? 'perf' : 'high'; } catch { return 'high'; } })();
+renderer.setPixelRatio(Math.min(devicePixelRatio, GFX[gfxMode].pixelRatio));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = GFX[gfxMode].softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 1500);
+// near = 0.3 (not 0.1): triples depth precision so stacked track layers don't flicker far away
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 1500);
 const input = new Input();
 const sound = new Sound();
 const particles = new Particles(scene);
+const skids = new SkidMarks(scene);
+
+/** Shadow-map size of the current track's sun for the current graphics mode. */
+function applyShadowQuality() {
+  const sun = S.track?.sun, size = GFX[gfxMode].shadowMap;
+  if (!sun || sun.shadow.mapSize.x === size) return;
+  sun.shadow.mapSize.set(size, size);
+  sun.shadow.map?.dispose();
+  sun.shadow.map = null; // re-created at the new size on the next render
+}
+
+/** Switch graphics mode at runtime (menu option). */
+function setGraphics(mode) {
+  if (!GFX[mode] || mode === gfxMode) return;
+  gfxMode = mode;
+  store.set('gfx', mode);
+  const g = GFX[mode];
+  renderer.setPixelRatio(Math.min(devicePixelRatio, g.pixelRatio));
+  renderer.shadowMap.type = g.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  resize();
+  applyShadowQuality();
+  if (S.rain) { S.rain.dispose(); S.rain = new Rain(scene, g.rain); }
+}
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
@@ -45,6 +75,7 @@ resize();
 // Game state
 // ---------------------------------------------------------------------------
 const AI_NAMES = ['Zippy', 'Turbo Tess', 'Mudflap', 'Sparky', 'Nitro Nan', 'Bolt', 'Gizmo', 'Rascal'];
+const AI_NUMBERS = [3, 12, 21, 44, 5, 88, 9, 16];
 const AI_COLORS = [0xff1744, 0x2979ff, 0x00e676, 0xffea00, 0xd500f9, 0x00e5ff, 0xff9100, 0xf5f5f5];
 const CAM_MODES = ['Chase', 'Far chase', 'Bumper', "Driver's stand"];
 
@@ -73,11 +104,13 @@ function loadTrack(idx) {
   const indoor = !!TRACKS[idx].indoor;
   // weather
   if (S.rain) { S.rain.dispose(); S.rain = null; }
-  if (TRACKS[idx].weather === 'storm') { S.rain = new Rain(scene); S.flashIn = 4 + Math.random() * 6; }
+  if (TRACKS[idx].weather === 'storm') { S.rain = new Rain(scene, GFX[gfxMode].rain); S.flashIn = 4 + Math.random() * 6; }
+  applyShadowQuality();
   sound.rain(0);
   scene.fog = new THREE.Fog(TRACKS[idx].fog, indoor ? 150 : 110, indoor ? 420 : 520);
   scene.background = new THREE.Color(TRACKS[idx].fog);
   particles.clear();
+  skids.clear();
   buildMinimap();
 }
 
@@ -103,6 +136,8 @@ function setupRace() {
   clearCars();
   S.finishOrder = [];
   S.raceTime = 0;
+  S.raceId = (S.raceId || 0) + 1;
+  skids.clear();
   S.resultsTimer = -1;
   particles.clear();
   const n = S.aiCount;
@@ -115,7 +150,7 @@ function setupRace() {
   for (let k = 0; k < n; k++) {
     const spec = VEHICLES[pool[k]];
     const color = AI_COLORS[k % AI_COLORS.length];
-    const car = new Car(spec, S.track, buildVehicle(spec, color), { name: AI_NAMES[k % AI_NAMES.length], speedMul: 1 });
+    const car = new Car(spec, S.track, buildVehicle(spec, color, { number: AI_NUMBERS[k % AI_NUMBERS.length] }), { name: AI_NAMES[k % AI_NAMES.length], speedMul: 1 });
     car.color = color;
     S.cars.push(car);
     const skill = S.difficulty * (0.93 + Math.random() * 0.1);
@@ -265,7 +300,8 @@ function updateRace(dt) {
           store.set(S.bestKey, lapTime);
           if (c.lapsDone < S.laps) toast('BEST LAP  ' + fmt(lapTime));
         }
-        if (c.lapsDone === S.laps - 1) setTimeout(() => toast('FINAL LAP'), c.lapsDone && S.best === lapTime ? 1200 : 0);
+        const raceId = S.raceId; // ignore if the race was restarted before the timer fires
+        if (c.lapsDone === S.laps - 1) setTimeout(() => { if (S.raceId === raceId && S.mode === 'race') toast('FINAL LAP'); }, c.lapsDone && S.best === lapTime ? 1200 : 0);
       }
       if (c.lapsDone >= S.laps && !c.finished) {
         c.finished = true;
@@ -328,7 +364,32 @@ function surfaceColor(c) {
   if (c.surface === 'puddle') return DUST.splash;
   return null;
 }
+const SKID = { asphalt: 0x111111, linoleum: 0x2a2a2a, carpet: 0x172238, sandrug: 0x6b5232, foam: 0x1d4a22, dirt: 0x2a1a0c, mud: 0x1a0f06, puddle: 0x1a0f06 };
+function skidColor(c) {
+  if (c.surface === 'verge') return { grass: 0x2c4418, sand: 0x7a5a32, soil: 0x1a120a, savanna: 0x6a4a14, playmat: 0x333333 }[S.track.def.vergeTex] ?? 0x222222;
+  return SKID[c.surface] ?? 0x151515;
+}
+/** Dark tyre streaks under the rear wheels while sliding, handbraking or braking hard. */
+function emitSkids(c) {
+  const vF = c.forwardSpeed;
+  const skidding = c.grounded && (c.slip > 3 || (c.controls.handbrake && Math.abs(vF) > 3) || (c.controls.brake > 0.6 && vF > 8));
+  if (!skidding) { c.skidPrev = null; return; }
+  const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), rx = -fz, rz = fx;
+  const back = c.spec.wheelbase / 2, half = c.spec.track / 2;
+  const pts = (c._skidPts ||= [[0, 0], [0, 0]]);
+  for (let k = 0; k < 2; k++) { const sd = k ? 1 : -1; pts[k][0] = c.pos.x - fx * back + rx * sd * half; pts[k][1] = c.pos.z - fz * back + rz * sd * half; }
+  if (c.skidPrev) {
+    const a = c.skidPrev[0];
+    if (Math.hypot(pts[0][0] - a[0], pts[0][1] - a[1]) < 0.3) return;
+    const col = skidColor(c), w = c.spec.wheelW * 0.8;
+    for (let k = 0; k < 2; k++) skids.add(c.skidPrev[k][0], c.skidPrev[k][1], pts[k][0], pts[k][1], c.pos.y + 0.045, w, col);
+  }
+  const prev = (c._skidPrevBuf ||= [[0, 0], [0, 0]]);
+  for (let k = 0; k < 2; k++) { prev[k][0] = pts[k][0]; prev[k][1] = pts[k][1]; }
+  c.skidPrev = prev;
+}
 function emitEffects(c, dt) {
+  emitSkids(c);
   if (!c.grounded) return;
   const sp = c.speed;
   const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
@@ -502,7 +563,7 @@ function drawMinimap() {
   for (const c of S.cars) {
     if (c === S.player) continue;
     const [x, y] = mapXf(c.pos.x, c.pos.z);
-    g.fillStyle = '#' + new THREE.Color(c.color ?? 0xffffff).getHexString();
+    g.fillStyle = c.mapColor ||= '#' + new THREE.Color(c.color ?? 0xffffff).getHexString();
     g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.fill();
   }
   const p = S.player;
@@ -515,15 +576,23 @@ function drawMinimap() {
   g.restore();
 }
 
+const hudCache = {};
+/** Write HUD text only when it changed (avoids per-frame DOM writes and string churn). */
+function setHud(id, value) {
+  if (hudCache[id] === value) return;
+  hudCache[id] = value;
+  $(id).textContent = value;
+}
 function updateHud(dt) {
   const p = S.player;
-  const list = standings();
-  $('hud-pos').textContent = list.indexOf(p) + 1;
+  setHud('hud-pos', standings().indexOf(p) + 1);
   const lap = clamp(p.lapsDone + 1, 1, S.laps);
-  $('hud-lap').textContent = p.finished ? 'FINISHED' : `LAP ${lap}/${S.laps}`;
-  $('hud-time').textContent = fmt(p.finished ? p.finishTime : S.raceTime);
-  $('hud-best').textContent = 'BEST ' + fmt(S.best);
-  $('hud-kmh').textContent = Math.round(p.speed * 2.2);
+  setHud('hud-lap', p.finished ? 'FINISHED' : `LAP ${lap}/${S.laps}`);
+  // the clock only needs ~20 updates a second, not one per frame
+  const t = p.finished ? p.finishTime : Math.floor(S.raceTime * 20) / 20;
+  setHud('hud-time', fmt(t));
+  if (hudCache.best !== S.best) { hudCache.best = S.best; $('hud-best').textContent = 'BEST ' + fmt(S.best); }
+  setHud('hud-kmh', Math.round(p.speed * 2.2));
   drawMinimap();
 }
 
@@ -616,7 +685,9 @@ function buildMenu() {
     return d;
   });
   $('btn-start').onclick = () => startRace();
-  for (const id of ['opt-laps', 'opt-ai', 'opt-diff']) $(id).addEventListener('change', (e) => e.target.blur());
+  for (const id of ['opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx']) $(id).addEventListener('change', (e) => e.target.blur());
+  $('opt-gfx').value = gfxMode;
+  $('opt-gfx').addEventListener('change', (e) => setGraphics(e.target.value));
   for (const b of document.querySelectorAll('[data-action]')) b.onclick = () => doAction(b.dataset.action);
   S.menuRow = 0;
 }
@@ -630,7 +701,7 @@ function selectTrack(i) {
   if (S.mode === 'menu') { loadTrack(S.trackIdx); S.loadedTrack = S.trackIdx; setupShowcase(); }
 }
 
-const MENU_ROWS = ['car', 'track', 'opt-laps', 'opt-ai', 'opt-diff', 'btn-start'];
+const MENU_ROWS = ['car', 'track', 'opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx', 'btn-start'];
 function refreshMenu() {
   carCards.forEach((c, i) => c.classList.toggle('selected', i === S.carIdx));
   trackCards.forEach((c, i) => c.classList.toggle('selected', i === S.trackIdx));
@@ -655,6 +726,7 @@ function menuEvent(ev) {
     else if (row.startsWith('opt')) {
       const sel = $(row);
       sel.selectedIndex = clamp(sel.selectedIndex + dir, 0, sel.options.length - 1);
+      sel.dispatchEvent(new Event('change')); // controller changes apply like mouse/touch ones
     }
   } else if (ev === 'confirm') { startRace(); return; }
   else return;
@@ -671,7 +743,7 @@ function updateOverlayFocus() {
   document.querySelectorAll('#pause .focused, #results .focused').forEach((e) => e.classList.remove('focused'));
   if (S.mode !== 'paused' && S.mode !== 'results') return;
   const b = overlayButtons()[S.overlayFocus];
-  if (b) b.classList.add('focused');
+  if (b && (input.lastDevice === 'keyboard' || input.lastDevice === 'gamepad')) b.classList.add('focused');
 }
 
 function doAction(a) {
@@ -751,7 +823,9 @@ function frame(now) {
       S.lastBeep = n;
       if (n > 0) { cd.textContent = n; sound.beep(440, 0.18); }
     }
+    S.track.setStartLights(clamp(Math.floor((3.999 - S.countdown) / 0.65), 0, 5));
     if (S.countdown <= 0) {
+      S.track.setStartLights('go');
       S.mode = 'race';
       cd.textContent = 'GO!';
       sound.beep(880, 0.35);
@@ -770,6 +844,10 @@ function frame(now) {
   }
   updateCamera(dt);
   updateWeather(dt);
+  if (S.track) {
+    S.track.update(dt);
+    if (S.mode !== 'countdown' && !(S.mode === 'race' && S.raceTime < 2.5)) S.track.setStartLights('off');
+  }
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
@@ -785,6 +863,8 @@ refreshMenu();
 $('loading').classList.add('hidden');
 window.__game = {
   S, TRACKS, Track, VEHICLES, renderer, camera, input,
+  // test hook: process one input frame (poll devices + handle events) without waiting for a render
+  inputFrame(dt = 1 / 60) { input.poll(dt); handleEvents(input.consume()); },
   // test hook: skip the countdown and simulate `sec` seconds without rendering (autopilot drives the player)
   sim(sec, autopilot = true) {
     if (S.mode === 'countdown') { S.mode = 'race'; $('countdown').classList.add('hidden'); }

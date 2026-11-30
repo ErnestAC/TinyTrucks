@@ -283,12 +283,14 @@ export class Track {
     const deckBottom = (i) => (this.h[i] > 1.4 ? this.h[i] - 0.7 : -0.1);
 
     // Road, verges, curbs
-    strip((i) => [-half, H(i) + 0.03], (i) => [half, H(i) + 0.03], texMat(def.road), def.width / 8, 8);
+    // Stacked flat layers get a polygon offset so they never z-fight at a distance (or on low-precision mobile depth buffers)
+    const layer = (n) => ({ polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n });
+    strip((i) => [-half, H(i) + 0.03], (i) => [half, H(i) + 0.03], texMat(def.road, layer(1)), def.width / 8, 8);
     const vm = texMat(def.vergeTex);
     strip((i) => [-wall - 1.2, H(i) + 0.02], (i) => [-half, H(i) + 0.02], vm, (def.verge + 1.2) / 6, 6);
     strip((i) => [half, H(i) + 0.02], (i) => [wall + 1.2, H(i) + 0.02], vm, (def.verge + 1.2) / 6, 6);
     if (def.curbs) {
-      const cm = texMat('curb', { roughness: 0.6 });
+      const cm = texMat('curb', { roughness: 0.6, ...layer(2) });
       strip((i) => [-half - 0.4, H(i) + 0.045], (i) => [-half + 0.5, H(i) + 0.045], cm, 1, 2.4);
       strip((i) => [half - 0.5, H(i) + 0.045], (i) => [half + 0.4, H(i) + 0.045], cm, 1, 2.4);
     }
@@ -308,7 +310,7 @@ export class Track {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setIndex(idx);
       g.computeVertexNormals();
-      const water = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x3b3326, roughness: 0.05, metalness: 0.5, transparent: true, opacity: 0.88 }));
+      const water = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x3b3326, roughness: 0.05, metalness: 0.5, transparent: true, opacity: 0.88, ...layer(3) }));
       water.receiveShadow = true;
       group.add(water);
     }
@@ -428,7 +430,7 @@ export class Track {
 
   _buildStart(group) {
     const p = this.pointAt(0);
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(this.def.width, 1.6), new THREE.MeshStandardMaterial({ map: TEX.checker(), roughness: 0.7 }));
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(this.def.width, 1.6), new THREE.MeshStandardMaterial({ map: TEX.checker(), roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
     TEX.checker().repeat.set(1, 1);
     line.rotation.x = -Math.PI / 2;
     line.rotation.z = p.yaw;
@@ -453,9 +455,44 @@ export class Track {
     banner.position.y = 7;
     banner.castShadow = true;
     gantry.add(banner);
+    // Start lights: 5 lamps on each face, red one by one during the countdown, all green at GO
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.9, 0.36), postM);
+    panel.position.y = 5.85;
+    panel.castShadow = true;
+    gantry.add(panel);
+    this.startLamps = [];
+    const lampGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.08, 18);
+    lampGeo.rotateX(Math.PI / 2);
+    for (let i = 0; i < 5; i++) {
+      const mat = new THREE.MeshStandardMaterial({ color: 0x220808, emissive: 0x000000, roughness: 0.3 });
+      for (const face of [-1, 1]) {
+        const lamp = new THREE.Mesh(lampGeo, mat);
+        lamp.position.set(-1.44 + i * 0.72, 5.85, face * 0.2);
+        gantry.add(lamp);
+      }
+      this.startLamps.push(mat);
+    }
     gantry.position.set(p.x, p.h, p.z);
     gantry.rotation.y = p.yaw;
     group.add(gantry);
+  }
+
+  /** Start lights: 'off', a count of red lamps (0..5), or 'go' (all green). */
+  setStartLights(state) {
+    if (!this.startLamps || state === this._lampState) return;
+    this._lampState = state;
+    this.startLamps.forEach((m, i) => {
+      const on = state === 'go' || (typeof state === 'number' && i < state);
+      const col = state === 'go' ? 0x22ff55 : 0xff2222;
+      m.color.set(on ? col : 0x220808);
+      m.emissive.set(on ? col : 0x000000);
+      m.emissiveIntensity = on ? 2.2 : 0;
+    });
+  }
+
+  /** Per-frame scenery animation (drifting clouds). */
+  update(dt) {
+    if (this.clouds) this.clouds.rotation.y += dt * 0.004;
   }
 
   _buildSky(group) {
@@ -471,6 +508,31 @@ export class Track {
     sky.renderOrder = -1;
     this.sky = sky;
     group.add(sky);
+    if (!this.def.indoor) this._buildClouds(group);
+  }
+
+  _buildClouds(group) {
+    const R = rng(this.def.id.length * 71 + 3);
+    const storm = this.def.weather === 'storm';
+    const puffs = [];
+    const n = storm ? 26 : 16;
+    for (let c = 0; c < n; c++) {
+      const a = (c / n) * Math.PI * 2 + R() * 0.3, dist = 260 + R() * 200, y = 120 + R() * 70;
+      const cx = Math.cos(a) * dist, cz = Math.sin(a) * dist;
+      const blobs = 4 + Math.floor(R() * 4);
+      for (let k = 0; k < blobs; k++) {
+        const s = 14 + R() * 18;
+        puffs.push({ x: cx + (k - blobs / 2) * s * 0.9 + R() * 8, y: y + R() * 8, z: cz + (R() - 0.5) * 20, sx: s * 1.3, sy: s * 0.6, sz: s });
+      }
+    }
+    const shade = storm ? 0x4a525e : 0xffffff;
+    const mat = new THREE.MeshLambertMaterial({ color: shade, emissive: storm ? 0x15181d : 0x6a7488, flatShading: true, fog: false });
+    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), mat, puffs.length);
+    const m4 = new THREE.Matrix4();
+    puffs.forEach((p, k) => mesh.setMatrixAt(k, m4.compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion(), new THREE.Vector3(p.sx, p.sy, p.sz))));
+    this.clouds = new THREE.Group();
+    this.clouds.add(mesh);
+    group.add(this.clouds);
   }
 
   _buildLights(group) {
@@ -550,7 +612,12 @@ export class Track {
       this._scatter(R, 60, 6, 40, (x, z) => {
         const s = 0.8 + R() * 0.8;
         trunks.push({ x, y: 2 * s, z, s });
-        leaves.push({ x, y: 5.2 * s, z, s: s * (0.9 + R() * 0.3), ry: R() * 6, color: new THREE.Color().setHSL(0.27 + R() * 0.06, 0.5, 0.25 + R() * 0.1) });
+        const hue = 0.27 + R() * 0.06, lt = 0.25 + R() * 0.1;
+        leaves.push({ x, y: 5.2 * s, z, s: s * (0.9 + R() * 0.3), ry: R() * 6, color: new THREE.Color().setHSL(hue, 0.5, lt) });
+        for (let k = 0; k < 2; k++) {
+          const a = R() * Math.PI * 2;
+          leaves.push({ x: x + Math.cos(a) * 1.6 * s, y: (4.3 + R() * 1.2) * s, z: z + Math.sin(a) * 1.6 * s, s: s * (0.55 + R() * 0.2), ry: R() * 6, color: new THREE.Color().setHSL(hue, 0.5, lt + 0.05) });
+        }
       });
       this._scatter(R, 90, 2, 30, (x, z) => bushes.push({ x, y: 0.5, z, s: 0.8 + R() * 1.2, color: new THREE.Color().setHSL(0.28 + R() * 0.05, 0.55, 0.22 + R() * 0.1) }));
       this._scatter(R, 220, 1.5, 25, (x, z) => flowers.push({ x, y: 0.25, z, s: 0.3 + R() * 0.25, color: [0xff5a7a, 0xffd23f, 0xffffff, 0xb07aff][Math.floor(R() * 4)] }));
@@ -575,6 +642,31 @@ export class Track {
       });
       this._instanced(group, new THREE.DodecahedronGeometry(1, 0), std(0xffffff, { flatShading: true }), rocks);
       this._instanced(group, new THREE.SphereGeometry(1, 16, 8), std(0xffffff), mounds);
+      // saguaro cacti: trunk + two arms (elbow + upright)
+      const trunks = [], arms = [], caps = [];
+      this._scatter(R, 26, 4, 45, (x, z) => {
+        const h = 4 + R() * 4, ry = R() * 6;
+        trunks.push({ x, y: h / 2, z, sy: h });
+        caps.push({ x, y: h, z });
+        for (const side of [-1, 1]) {
+          if (R() < 0.25) continue;
+          const ay = h * (0.4 + R() * 0.25), ox = Math.cos(ry) * side, oz = Math.sin(ry) * side;
+          arms.push({ x: x + ox * 0.7, y: ay, z: z + oz * 0.7, sy: 1.4, rz: Math.PI / 2, ry: -ry });
+          arms.push({ x: x + ox * 1.35, y: ay + 1, z: z + oz * 1.35, sy: 2.2 });
+          caps.push({ x: x + ox * 1.35, y: ay + 2.1, z: z + oz * 1.35, s: 0.85 });
+        }
+      });
+      const cactus = std(0x4f7d3a, { flatShading: true });
+      this._instanced(group, new THREE.CylinderGeometry(0.55, 0.6, 1, 8), cactus, trunks);
+      this._instanced(group, new THREE.CylinderGeometry(0.38, 0.38, 1, 8), cactus, arms);
+      this._instanced(group, new THREE.SphereGeometry(0.58, 8, 6), cactus, caps);
+      // flat-topped mesas on the horizon
+      const mesas = [];
+      for (let k = 0; k < 9; k++) {
+        const a = (k / 9) * Math.PI * 2 + R() * 0.4, d = 330 + R() * 90, w = 50 + R() * 70, h = 25 + R() * 35;
+        mesas.push({ x: cx + Math.cos(a) * d, y: h / 2 - 2, z: cz + Math.sin(a) * d, sx: w, sy: h, sz: w * (0.5 + R() * 0.5), ry: R() * 3, color: new THREE.Color().setHSL(0.05 + R() * 0.03, 0.45, 0.42 + R() * 0.1) });
+      }
+      this._instanced(group, new THREE.CylinderGeometry(0.42, 0.5, 1, 7), std(0xffffff, { flatShading: true }), mesas, { cast: false });
       this._instanced(group, new THREE.CylinderGeometry(0.05, 0.05, 3.2, 5), std(0x333333), poles);
       this._instanced(group, new THREE.BoxGeometry(0.9, 0.55, 0.04), std(0xffffff), flags);
     } else if (kind === 'city') {
@@ -628,7 +720,7 @@ export class Track {
       this._instanced(group, new THREE.BoxGeometry(1, 1, 1), std(0xffffff, { roughness: 0.5 }), blocks);
       // a big rug in the middle
       const rugT = TEX.rug().clone(); rugT.needsUpdate = true; rugT.repeat.set(1, 1); rugT.wrapS = rugT.wrapT = THREE.ClampToEdgeWrapping;
-      const rug = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.MeshStandardMaterial({ map: rugT, roughness: 1 }));
+      const rug = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.MeshStandardMaterial({ map: rugT, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
       rug.rotation.x = -Math.PI / 2; rug.position.set(cx + 5, -0.04, cz + 5); rug.receiveShadow = true;
       group.add(rug);
     }
@@ -661,6 +753,32 @@ export class Track {
     stand.rotation.y = p0.yaw + Math.PI / 2;
     group.add(stand);
     this.standCam = new THREE.Vector3(p0.x, 8.5, p0.z);
+    if (!this.def.indoor && this.def.weather !== 'storm') this._buildPits(group, R, p0);
+  }
+
+  /** Pit area next to the driver's stand: team gazebos with tables, a tyre stack. */
+  _buildPits(group, R, p0) {
+    const fx = Math.sin(p0.yaw), fz = Math.cos(p0.yaw);     // along the track
+    const ox = -Math.cos(p0.yaw), oz = Math.sin(p0.yaw);    // track's right-hand direction
+    const away = Math.sign(this.project(p0.x, p0.z, -1).lat) || 1; // the stand's side; tents go further out
+    const legs = [], roofs = [], tables = [], tyres = [];
+    const teamCols = [0xe53935, 0x1e88e5, 0xfdd835, 0x43a047];
+    let placed = 0;
+    for (let k = -3; k <= 3 && placed < 4; k++) {
+      if (k === 0) continue; // the stand itself
+      const x = p0.x + fx * k * 9 + ox * away * 3, z = p0.z + fz * k * 9 + oz * away * 3;
+      if (!this.isClear(x, z, 4)) continue;
+      const col = teamCols[placed++ % teamCols.length];
+      for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) legs.push({ x: x + a * 2.6, y: 1.6, z: z + b * 2.6 });
+      roofs.push({ x, y: 3.6, z, ry: Math.PI / 4, color: col });
+      tables.push({ x, y: 1.0, z, ry: p0.yaw, color: 0xd7ccc8 });
+      if (R() < 0.7) for (let t = 0; t < 3; t++) tyres.push({ x: x + 3.8, y: 0.25 + t * 0.5, z: z + 1, rx: Math.PI / 2 });
+    }
+    const std = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...extra });
+    this._instanced(group, new THREE.CylinderGeometry(0.08, 0.08, 3.2, 6), std(0xbfc4ca, { metalness: 0.6 }), legs);
+    this._instanced(group, new THREE.ConeGeometry(4.1, 1.3, 4), std(0xffffff, { side: THREE.DoubleSide }), roofs);
+    this._instanced(group, new THREE.BoxGeometry(3, 0.12, 1.2), std(0xffffff), tables);
+    this._instanced(group, new THREE.TorusGeometry(0.5, 0.22, 8, 16), std(0x1a1a1a, { roughness: 0.95 }), tyres);
   }
 
   _windowTexture() {
