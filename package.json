@@ -1,0 +1,9 @@
+{
+  "name": "tiny-trucks",
+  "version": "0.1.0",
+  "private": true,
+  "description": "3D radio-controlled car racing in the browser",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

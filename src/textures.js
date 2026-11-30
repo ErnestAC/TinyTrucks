@@ -1,0 +1,136 @@
+import * as THREE from 'three';
+
+// Procedural canvas textures — no external assets needed.
+
+export function rng(seed) {
+  // mulberry32
+  return function () {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const cache = new Map();
+
+function canvasTex(key, size, draw, repeat = true) {
+  if (cache.has(key)) return cache.get(key);
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  draw(g, size, rng(key.length * 9973 + size));
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  cache.set(key, t);
+  return t;
+}
+
+function noise(g, s, r, base, spread, count, size = 2) {
+  g.fillStyle = base;
+  g.fillRect(0, 0, s, s);
+  for (let i = 0; i < count; i++) {
+    const v = (r() - 0.5) * spread;
+    g.fillStyle = `rgba(${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${Math.abs(v)})`;
+    const w = size * (0.5 + r());
+    g.fillRect(r() * s, r() * s, w, w);
+  }
+}
+
+function blotches(g, s, r, color, count, minR, maxR) {
+  for (let i = 0; i < count; i++) {
+    const x = r() * s, y = r() * s, rad = minR + r() * (maxR - minR);
+    const grd = g.createRadialGradient(x, y, 0, x, y, rad);
+    grd.addColorStop(0, color);
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd;
+    // draw wrapped so it tiles
+    for (const ox of [-s, 0, s]) for (const oy of [-s, 0, s]) g.fillRect(x - rad + ox, y - rad + oy, rad * 2, rad * 2);
+  }
+}
+
+export const TEX = {
+  asphalt: () => canvasTex('asphalt', 512, (g, s, r) => {
+    noise(g, s, r, '#3b3d42', 0.25, 26000, 2);
+    blotches(g, s, r, 'rgba(0,0,0,0.12)', 18, 20, 70);
+  }),
+  dirt: () => canvasTex('dirt', 512, (g, s, r) => {
+    noise(g, s, r, '#8a6440', 0.3, 22000, 3);
+    blotches(g, s, r, 'rgba(60,35,15,0.25)', 30, 15, 60);
+    blotches(g, s, r, 'rgba(200,160,110,0.18)', 20, 10, 40);
+    // tyre ruts
+    g.strokeStyle = 'rgba(50,30,15,0.18)'; g.lineWidth = 14;
+    for (const x of [s * 0.3, s * 0.7]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, s); g.stroke(); }
+  }),
+  carpet: () => canvasTex('carpet', 512, (g, s, r) => {
+    noise(g, s, r, '#3c5a86', 0.22, 60000, 1.5);
+    blotches(g, s, r, 'rgba(0,0,0,0.08)', 14, 30, 80);
+  }),
+  grass: () => canvasTex('grass', 512, (g, s, r) => {
+    noise(g, s, r, '#4d8a35', 0.28, 40000, 2);
+    blotches(g, s, r, 'rgba(30,70,20,0.25)', 25, 20, 80);
+    blotches(g, s, r, 'rgba(150,190,80,0.15)', 20, 15, 60);
+  }),
+  sand: () => canvasTex('sand', 512, (g, s, r) => {
+    noise(g, s, r, '#c9a66b', 0.22, 30000, 2);
+    blotches(g, s, r, 'rgba(120,80,40,0.15)', 25, 20, 70);
+  }),
+  gravel: () => canvasTex('gravel', 256, (g, s, r) => {
+    noise(g, s, r, '#9a8f80', 0.4, 9000, 4);
+  }),
+  concrete: () => canvasTex('concrete', 512, (g, s, r) => {
+    noise(g, s, r, '#8c8c88', 0.18, 25000, 2);
+    blotches(g, s, r, 'rgba(0,0,0,0.08)', 20, 20, 90);
+    g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 2;
+    g.strokeRect(0, 0, s, s);
+  }),
+  wood: () => canvasTex('wood', 512, (g, s, r) => {
+    const plankH = s / 8;
+    for (let i = 0; i < 8; i++) {
+      const l = 40 + r() * 18;
+      g.fillStyle = `hsl(28, 45%, ${l}%)`;
+      g.fillRect(0, i * plankH, s, plankH);
+      for (let k = 0; k < 40; k++) {
+        g.strokeStyle = `rgba(60,30,10,${0.05 + r() * 0.1})`;
+        g.lineWidth = 1;
+        g.beginPath();
+        const y = i * plankH + r() * plankH;
+        g.moveTo(0, y); g.bezierCurveTo(s * 0.3, y + r() * 6 - 3, s * 0.6, y + r() * 6 - 3, s, y);
+        g.stroke();
+      }
+      g.fillStyle = 'rgba(0,0,0,0.35)';
+      g.fillRect(0, i * plankH, s, 2);
+      g.fillRect(((i * 0.37) % 1) * s, i * plankH, 2, plankH);
+    }
+  }),
+  rug: () => canvasTex('rug', 256, (g, s, r) => {
+    noise(g, s, r, '#a3423a', 0.2, 12000, 2);
+    g.strokeStyle = 'rgba(255,220,150,0.5)'; g.lineWidth = 6;
+    g.strokeRect(20, 20, s - 40, s - 40);
+  }),
+  curb: () => canvasTex('curb', 64, (g, s) => {
+    g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, s, s);
+    g.fillStyle = '#d32f2f'; g.fillRect(0, 0, s, s / 2);
+  }),
+  checker: () => canvasTex('checker', 128, (g, s) => {
+    const n = 8;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      g.fillStyle = (x + y) % 2 ? '#111' : '#f5f5f5';
+      g.fillRect((x * s) / n, (y * s) / n, s / n, s / n);
+    }
+  }),
+};
+
+export function textTexture(text, { w = 512, h = 128, bg = '#111', fg = '#ffcc00', font = 'bold italic 80px Trebuchet MS' } = {}) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  g.fillStyle = fg; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, w / 2, h / 2 + 4);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
