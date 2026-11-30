@@ -11,18 +11,18 @@ permissions:
   pages: write
   id-token: write
 
+# One deployment at a time; don't cancel a deployment that's already running
+# (same as GitHub's official Pages template).
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
+  # Build and upload the site. Keeping this in its own job means the artifact is fully
+  # registered before the deploy job asks for it (deploying in the same job can race
+  # and fail with 'No artifacts named "github-pages" were found').
+  build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -43,6 +43,13 @@ jobs:
         with:
           path: ./www
 
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
