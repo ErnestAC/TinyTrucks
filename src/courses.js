@@ -770,8 +770,10 @@ export class Course {
         pole.position.y = 0.75; pole.castShadow = true;
         const base = new THREE.Mesh(baseGeo, new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.8 }));
         base.position.y = 0.04;
-        const label = last ? 'FIN' : String(q.k + 1);
-        const tex = textTexture(label, { w: 128, h: 96, bg: '#' + new THREE.Color(color).getHexString(), fg: '#ffffff', font: 'bold 64px Trebuchet MS' });
+        // the finish gate flies chequered flags; the others carry their number
+        let tex;
+        if (last) { tex = TEX.checker().clone(); tex.needsUpdate = true; tex.repeat.set(0.75, 0.5); }
+        else tex = textTexture(String(q.k + 1), { w: 128, h: 96, bg: '#' + new THREE.Color(color).getHexString(), fg: '#ffffff', font: 'bold 64px Trebuchet MS' });
         const flag = new THREE.Mesh(flagGeo[side], new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.7, emissive: 0x000000 }));
         flag.position.y = 1.22;
         flag.rotation.y = q.yaw + Math.PI;
