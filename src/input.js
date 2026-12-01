@@ -29,7 +29,7 @@ export class Input {
       this.lastDevice = 'keyboard';
       if (e.repeat) return;
       const map = {
-        KeyC: 'camera', KeyR: 'reset', Escape: 'pause', KeyP: 'pause',
+        KeyC: 'camera', KeyR: 'reset', KeyM: 'mute', Escape: 'pause', KeyP: 'pause',
         ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
         Enter: 'confirm', Backspace: 'back',
       };

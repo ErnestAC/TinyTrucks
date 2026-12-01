@@ -178,6 +178,13 @@ export class Sound {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.volume = 1;      // 0..1 from the menu (0 = sound off)
+  }
+
+  /** Master volume 0..1 (0 mutes everything). */
+  setVolume(v) {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.master) this.master.gain.setTargetAtTime(0.5 * this.volume, this.ctx.currentTime, 0.05);
   }
 
   init() {
@@ -186,23 +193,29 @@ export class Sound {
     if (!AC) return;
     const ctx = (this.ctx = new AC());
     this.master = ctx.createGain();
-    this.master.gain.value = 0.5;
+    this.master.gain.value = 0.5 * this.volume;
     this.master.connect(ctx.destination);
 
-    // Motor: two detuned oscillators -> lowpass -> gain
+    // Electric RC motor: a clean whine that rises with wheel speed (oscA), the spur/pinion gear
+    // mesh a few times higher (oscB), and the speed controller's faint PWM hum under load (oscC).
+    // Silent when standing still: no idle, no exhaust.
     this.motorGain = ctx.createGain();
     this.motorGain.gain.value = 0;
     this.filter = ctx.createBiquadFilter();
     this.filter.type = 'lowpass';
-    this.filter.frequency.value = 1200;
-    this.filter.Q.value = 4;
-    this.oscA = ctx.createOscillator(); this.oscA.type = 'sawtooth';
-    this.oscB = ctx.createOscillator(); this.oscB.type = 'square';
-    const gB = ctx.createGain(); gB.gain.value = 0.35;
+    this.filter.frequency.value = 5000;
+    this.filter.Q.value = 0.7;
+    this.oscA = ctx.createOscillator(); this.oscA.type = 'sine';
+    this.oscB = ctx.createOscillator(); this.oscB.type = 'triangle';
+    this.gearGain = ctx.createGain(); this.gearGain.gain.value = 0.18;
     this.oscA.connect(this.filter);
-    this.oscB.connect(gB).connect(this.filter);
+    this.oscB.connect(this.gearGain).connect(this.filter);
     this.filter.connect(this.motorGain).connect(this.master);
-    this.oscA.start(); this.oscB.start();
+    this.oscC = ctx.createOscillator(); this.oscC.type = 'square'; this.oscC.frequency.value = 1960;
+    const escF = ctx.createBiquadFilter(); escF.type = 'bandpass'; escF.frequency.value = 1960; escF.Q.value = 6;
+    this.escGain = ctx.createGain(); this.escGain.gain.value = 0;
+    this.oscC.connect(escF).connect(this.escGain).connect(this.master);
+    this.oscA.start(); this.oscB.start(); this.oscC.start();
 
     // Tyre/gravel noise
     const buf = ctx.createBuffer(1, ctx.sampleRate * 1, ctx.sampleRate);
@@ -220,11 +233,15 @@ export class Sound {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const r = Math.min(1.2, Math.abs(speed) / maxSpeed);
-    const f = 90 + r * 520 + throttle * 60;
-    this.oscA.frequency.setTargetAtTime(f, t, 0.05);
-    this.oscB.frequency.setTargetAtTime(f * 0.501, t, 0.05);
-    this.filter.frequency.setTargetAtTime(600 + r * 2600 + throttle * 600, t, 0.05);
-    this.motorGain.gain.setTargetAtTime(active && !this.muted ? 0.05 + throttle * 0.07 + r * 0.05 : 0, t, 0.08);
+    const on = active && !this.muted;
+    // motor pitch follows wheel speed; a little extra under throttle (the motor loads up)
+    const f = 140 + r * 2300 + throttle * 120;
+    this.oscA.frequency.setTargetAtTime(f, t, 0.04);
+    this.oscB.frequency.setTargetAtTime(f * 3.2, t, 0.04);
+    this.filter.frequency.setTargetAtTime(2500 + r * 4000, t, 0.05);
+    const move = Math.min(1, r * 4);                       // fades in from a standstill
+    this.motorGain.gain.setTargetAtTime(on ? move * (0.035 + r * 0.05) + throttle * move * 0.02 : 0, t, 0.06);
+    this.escGain.gain.setTargetAtTime(on ? throttle * (0.012 + 0.02 * (1 - Math.min(1, r * 2))) : 0, t, 0.05);
     const rough = ['dirt', 'verge', 'mud', 'puddle', 'snow', 'sandpack'].includes(surface) ? 0.5 : 0;
     const ng = active && !this.muted ? Math.min(0.25, slip * 0.025 + rough * r * 0.15) : 0;
     this.noiseGain.gain.setTargetAtTime(ng, t, 0.06);
@@ -284,6 +301,7 @@ export class Sound {
   }
 
   silence() {
+    if (this.escGain) this.escGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     this.motorGain.gain.setTargetAtTime(0, t, 0.05);

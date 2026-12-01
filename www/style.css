@@ -223,3 +223,8 @@ body.mp .sp-only { display: none !important; }
   #incline { width: 140px; height: 67px; right: 50%; transform: translateX(50%); bottom: 10px; }
 }
 #hud-crawl { left: max(18px, var(--safe-area-inset-left, env(safe-area-inset-left))); }
+
+/* beta flag for crawler mode */
+.beta { display: inline-block; font-size: .62em; font-style: normal; font-weight: bold; letter-spacing: 1px; padding: 1px 6px; border-radius: 6px; background: #e53935; color: #fff; vertical-align: middle; line-height: 1.4; }
+.modes .mode .beta { margin-left: 4px; }
+.hud-beta { font-size: 11px; margin-bottom: 4px; opacity: .9; }

@@ -43,6 +43,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 1500);
 const input = new Input();
 const sound = new Sound();
+sound.setVolume((() => { try { const v = JSON.parse(localStorage.getItem('tinytrucks.vol')); return typeof v === 'number' ? v : 1; } catch { return 1; } })());
 const particles = new Particles(scene);
 const skids = new SkidMarks(scene);
 
@@ -255,7 +256,7 @@ function beginCountdown() {
   const crawl = !!S.crawl;
   $('hud-left').hidden = crawl; $('hud-speed').hidden = crawl;
   $('hud-crawl').hidden = !crawl; $('incline').hidden = !crawl;
-  $('hud-hint').textContent = crawl ? 'C camera · R reset (+15 s) · Space rear dig · Esc pause' : 'C camera · R reset · Esc pause';
+  $('hud-hint').textContent = crawl ? 'C camera · R reset (+15 s) · Space rear dig · M mute · Esc pause' : 'C camera · R reset · M mute · Esc pause';
   $('touch-brake').textContent = crawl ? '◀ REVERSE' : '◀ BRAKE';
   for (const b of document.querySelectorAll('#results [data-action="restart"]')) b.textContent = crawl ? 'RUN AGAIN' : 'RACE AGAIN';
   S.mode = 'countdown';
@@ -918,7 +919,9 @@ function buildMenu() {
   }
   $('btn-start').onclick = () => (S.game === 'crawl' ? startCrawl() : startRace());
   $('btn-mp').onclick = () => openMultiplayer();
-  for (const id of ['opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx', 'opt-ghost']) $(id).addEventListener('change', (e) => e.target.blur());
+  for (const id of ['opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx', 'opt-ghost', 'opt-vol']) $(id).addEventListener('change', (e) => e.target.blur());
+  $('opt-vol').value = String(sound.volume);
+  $('opt-vol').addEventListener('change', (e) => setVolume(+e.target.value));
   $('opt-ghost').value = store.get('ghost', true) ? '1' : '0';
   $('opt-ghost').addEventListener('change', (e) => store.set('ghost', e.target.value === '1'));
   $('opt-gfx').value = gfxMode;
@@ -951,8 +954,8 @@ function selectTrack(i) {
 // The mode switch is drawn at the top but sits last in the focus order, so "up" from the
 // vehicle row wraps onto it.
 const menuRows = () => (S.game === 'crawl'
-  ? ['car', 'track', 'opt-ghost', 'opt-gfx', 'btn-start', 'mode']
-  : ['car', 'track', 'opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx', 'btn-start', 'btn-mp', 'mode']);
+  ? ['car', 'track', 'opt-ghost', 'opt-vol', 'opt-gfx', 'btn-start', 'mode']
+  : ['car', 'track', 'opt-laps', 'opt-ai', 'opt-diff', 'opt-vol', 'opt-gfx', 'btn-start', 'btn-mp', 'mode']);
 
 /** Switch the menu between racing and crawling. */
 function setGame(g) {
@@ -1044,8 +1047,21 @@ function doAction(a) {
   else if (a === 'menu') goMenu();
 }
 
+/** Master volume (menu option, M key), remembered per device. */
+function setVolume(v) {
+  sound.setVolume(v);
+  store.set('vol', v);
+  const sel = $('opt-vol');
+  if (sel && [...sel.options].some((o) => +o.value === v)) sel.value = String(v);
+}
+
 function handleEvents(events) {
   for (const ev of events) {
+    if (ev === 'mute') {
+      if (sound.volume > 0) { S.volBeforeMute = sound.volume; setVolume(0); toast('🔇 Sound off', 1.2); }
+      else { setVolume(S.volBeforeMute || 1); toast('🔊 Sound on', 1.2); }
+      continue;
+    }
     if (S.mode === 'menu') menuEvent(ev);
     else if ((S.mode === 'race' || S.mode === 'countdown') && !S.mpPaused) {
       if (ev === 'pause') {
