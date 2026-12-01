@@ -678,6 +678,17 @@ function updateWeather(dt) {
 // Camera
 // ---------------------------------------------------------------------------
 const tmpV = new THREE.Vector3();
+/** How far the model reaches ahead of the car's centre (measured once per car, at rest). */
+function noseOf(car) {
+  if (car.noseZ != null) return car.noseZ;
+  const root = car.model.root, pos = root.position.clone(), rot = root.rotation.clone();
+  root.position.set(0, 0, 0); root.rotation.set(0, 0, 0);
+  root.updateMatrixWorld(true);
+  car.noseZ = new THREE.Box3().setFromObject(root).max.z;
+  root.position.copy(pos); root.rotation.copy(rot);
+  root.updateMatrixWorld(true);
+  return car.noseZ;
+}
 const lookV = new THREE.Vector3();
 function updateCamera(dt) {
   const p = S.player;
@@ -717,9 +728,11 @@ function updateCamera(dt) {
       camera.lookAt(lookV);
       fov = 64 + Math.min(14, p.speed * 0.35);
     } else if (mode === 2) {
+      // just ahead of the car's own nose, so its grille and lamps stay out of the shot
       const h = p.spec.ride + 0.55 * big + (p.spec.body === 'monster' ? 0.5 : 0);
-      camera.position.set(p.pos.x + fx * 1.0, p.pos.y + h, p.pos.z + fz * 1.0);
-      camera.lookAt(p.pos.x + fx * 12, p.pos.y + h - 0.4, p.pos.z + fz * 12);
+      const ahead = noseOf(p) + 0.08;
+      camera.position.set(p.pos.x + fx * ahead, p.pos.y + h, p.pos.z + fz * ahead);
+      camera.lookAt(p.pos.x + fx * (ahead + 11), p.pos.y + h - 0.4, p.pos.z + fz * (ahead + 11));
       fov = 72 + Math.min(12, p.speed * 0.3);
     } else {
       camera.position.copy(S.track.standCam);
