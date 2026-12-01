@@ -196,26 +196,21 @@ export class Sound {
     this.master.gain.value = 0.5 * this.volume;
     this.master.connect(ctx.destination);
 
-    // Electric RC motor: a clean whine that rises with wheel speed (oscA), the spur/pinion gear
-    // mesh a few times higher (oscB), and the speed controller's faint PWM hum under load (oscC).
-    // Silent when standing still: no idle, no exhaust.
+    // Electric RC motor, kept soft: a low sine hum that rises with wheel speed (oscA) plus a quiet,
+    // slightly detuned octave for warmth (oscB), through a gentle low-pass. Silent at rest.
     this.motorGain = ctx.createGain();
     this.motorGain.gain.value = 0;
     this.filter = ctx.createBiquadFilter();
     this.filter.type = 'lowpass';
-    this.filter.frequency.value = 5000;
-    this.filter.Q.value = 0.7;
+    this.filter.frequency.value = 1000;
+    this.filter.Q.value = 0.5;
     this.oscA = ctx.createOscillator(); this.oscA.type = 'sine';
-    this.oscB = ctx.createOscillator(); this.oscB.type = 'triangle';
-    this.gearGain = ctx.createGain(); this.gearGain.gain.value = 0.18;
+    this.oscB = ctx.createOscillator(); this.oscB.type = 'sine';
+    this.gearGain = ctx.createGain(); this.gearGain.gain.value = 0.22;
     this.oscA.connect(this.filter);
     this.oscB.connect(this.gearGain).connect(this.filter);
     this.filter.connect(this.motorGain).connect(this.master);
-    this.oscC = ctx.createOscillator(); this.oscC.type = 'square'; this.oscC.frequency.value = 1960;
-    const escF = ctx.createBiquadFilter(); escF.type = 'bandpass'; escF.frequency.value = 1960; escF.Q.value = 6;
-    this.escGain = ctx.createGain(); this.escGain.gain.value = 0;
-    this.oscC.connect(escF).connect(this.escGain).connect(this.master);
-    this.oscA.start(); this.oscB.start(); this.oscC.start();
+    this.oscA.start(); this.oscB.start();
 
     // Tyre/gravel noise
     const buf = ctx.createBuffer(1, ctx.sampleRate * 1, ctx.sampleRate);
@@ -234,18 +229,18 @@ export class Sound {
     const t = this.ctx.currentTime;
     const r = Math.min(1.2, Math.abs(speed) / maxSpeed);
     const on = active && !this.muted;
-    // motor pitch follows wheel speed; a little extra under throttle (the motor loads up)
-    const f = 140 + r * 2300 + throttle * 120;
-    this.oscA.frequency.setTargetAtTime(f, t, 0.04);
-    this.oscB.frequency.setTargetAtTime(f * 3.2, t, 0.04);
-    this.filter.frequency.setTargetAtTime(2500 + r * 4000, t, 0.05);
-    const move = Math.min(1, r * 4);                       // fades in from a standstill
-    this.motorGain.gain.setTargetAtTime(on ? move * (0.035 + r * 0.05) + throttle * move * 0.02 : 0, t, 0.06);
-    this.escGain.gain.setTargetAtTime(on ? throttle * (0.012 + 0.02 * (1 - Math.min(1, r * 2))) : 0, t, 0.05);
-    const rough = ['dirt', 'verge', 'mud', 'puddle', 'snow', 'sandpack'].includes(surface) ? 0.5 : 0;
-    const ng = active && !this.muted ? Math.min(0.25, slip * 0.025 + rough * r * 0.15) : 0;
-    this.noiseGain.gain.setTargetAtTime(ng, t, 0.06);
-    this.noiseFilter.frequency.setTargetAtTime(rough ? 500 : 1400, t, 0.1);
+    // pitch glides with wheel speed over about two octaves (90 -> ~420 Hz), a touch higher on the throttle
+    const f = 90 + r * 280 + throttle * 25;
+    this.oscA.frequency.setTargetAtTime(f, t, 0.08);
+    this.oscB.frequency.setTargetAtTime(f * 2.004, t, 0.08);       // slow beat = warmth, not buzz
+    this.filter.frequency.setTargetAtTime(700 + r * 900, t, 0.1);
+    const move = Math.min(1, r * 3);                                // fades in from a standstill
+    this.motorGain.gain.setTargetAtTime(on ? move * (0.02 + r * 0.03) + throttle * move * 0.008 : 0, t, 0.12);
+    // tyres: a soft rolling rumble that grows with speed, rougher on loose ground and when sliding
+    const rough = ['dirt', 'verge', 'mud', 'puddle', 'snow', 'sandpack', 'rock', 'wet', 'ground'].includes(surface) ? 1 : 0;
+    const ng = on ? Math.min(0.2, r * (0.025 + rough * 0.03) + slip * 0.02) : 0;
+    this.noiseGain.gain.setTargetAtTime(ng, t, 0.1);
+    this.noiseFilter.frequency.setTargetAtTime(rough ? 380 + r * 300 : 600 + r * 500, t, 0.15);
   }
 
   hit(strength) {
@@ -301,7 +296,6 @@ export class Sound {
   }
 
   silence() {
-    if (this.escGain) this.escGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     this.motorGain.gain.setTargetAtTime(0, t, 0.05);
