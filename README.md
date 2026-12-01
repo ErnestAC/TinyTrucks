@@ -102,6 +102,9 @@ Cameras: chase, far chase, bumper, and **driver's stand**, a fixed spot beside t
 | Quarter Miler | Pro-mod drag car | Highest top speed and acceleration, but corners like a barge; big rear slicks, skinny fronts |
 | Pocket Rocket | Mini hatch | Modest top speed, tightest steering and lots of grip; fastest on tight, slippery tracks |
 | Baja King | Trophy truck | Long-travel desert truck, fastest of all over dirt and rough ground |
+| Kart Attack | Go-kart | Lightest car: quick, darty and easily shoved |
+| Siren | Police interceptor | Fast sedan with a push bar and flashing light bar |
+| Big Red | Fire engine | Heaviest car, with a roof ladder and beacons; slow to turn but hard to push around |
 
 **Tracks**
 
@@ -121,8 +124,33 @@ Cameras: chase, far chase, bumper, and **driver's stand**, a fixed spot beside t
 | Neon Rooftop | Asphalt, at night | Skyscraper roof under the stars: glowing neon barriers, the lit city below, water tower, helipad, neon billboard |
 | Construction Zone | Dirt and gravel | Giant excavator and dump truck, pipe stacks, sand piles, striped barricades; kickers, a table-top and whoops |
 | Bathroom Splash | Slippery tiles | Clear-water puddles, bathtub, toilet, rubber ducks, shampoo bottles; soap-bar barriers |
+| Salt Flats Speedway | Salt road | Two huge straights on a wide salt pan; timing tower, team trailers, distant mountains; cone barriers |
+| Toy Store Aisles | Shop floor | Weaves between shelves stacked with toy boxes; a kicker; toy-brick barriers |
+| Autumn Park | Asphalt through fallen leaves | Falling leaves, golden and red trees, a pond; whoops; hay-bale barriers |
 
 Best laps are saved per track and vehicle in localStorage.
+
+## Tests
+
+```bash
+npm install
+npx playwright-core install chromium   # once
+npm test                               # everything (about 30–60 min with software rendering)
+npm test -- menu                       # only spec files whose name contains "menu"
+```
+
+The runner (`tests/run.js`) starts the game server and a local PeerJS broker on free ports, then drives headless Chromium. Specs in `tests/specs/`:
+
+| Spec | Checks |
+|---|---|
+| `vehicles` | Every spec is complete; each model has 4 wheels; at full steering lock, roll, pitch and compression no wheel passes through the body |
+| `tracks` | Layouts don't overlap themselves; barriers never sit inside the driving line (including tight corners); scenery stays off the road; the view ahead of the start grid isn't blocked |
+| `menu` | One screen with no scrolling from 1920×1080 down to phones in both orientations; mouse, keyboard and controller navigation; settings persist |
+| `physics` | AI races two laps on every track without NaNs, falling through or getting stuck; walls hold; kickers launch; surface balance; collisions settle |
+| `input` | Keyboard, gamepad dead zones, generic joysticks, multi-touch; typing in text fields doesn't drive the car |
+| `ui` | Start lights, pause, results, cameras, touch layout, graphics modes |
+| `multiplayer` | Three players lobby, choose rides, chat, race and get identical results; bad codes; single player never touches the network |
+| `build` | `www/` matches the sources (`npm run build:web`) and every module loads |
 
 ## Code map
 
@@ -158,9 +186,9 @@ Append an entry to `TRACKS` in [src/tracks.js](src/tracks.js) with:
 - **Width and surfaces:** road width plus `road`, `vergeTex` and `ground` textures.
 - **Look:** a barrier type, a scenery set and lighting.
 - **Features:** optional `features` (`kicker`, `tabletop`, `whoops`, `puddle`).
-- **Optional:** `indoor: true` (closer fog), `night: true` (stars instead of clouds), `groundless: true` (the scenery provides the floor, e.g. a rooftop), `weather: 'storm' | 'snow'`, `skirt` (texture for ramp sides), `pillarColors` (bridge pillars), `puddleColor`.
+- **Optional:** `indoor: true` (closer fog), `night: true` (stars instead of clouds), `groundless: true` (the scenery provides the floor, e.g. a rooftop), `weather: 'storm' | 'snow' | 'leaves'`, `skirt` (texture for ramp sides), `pillarColors` (bridge pillars), `puddleColor`.
 
-A vehicle spec can set `frontScale` to give it smaller front wheels (the drag car uses 0.58).
+A vehicle spec can set `frontScale` to give it smaller front wheels (the drag car uses 0.6) and `mass` (default 1; the kart is 0.7, the fire engine 2.2). Closed bodies get wheel wells cut into their side profile, sized from the wheel radius. A well that would run past the end of the body throws an error, so lengthen the body if you enlarge the wheels. How far the body may pitch, roll and compress, and how far the wheels steer, is set by `VISUAL` in `physics.js`; the tests use the same limits to check that wheels never pass through the body.
 
 New tracks appear in the multiplayer preset list automatically. For a new theme, add a function to `SCENERY` in [src/scenery.js](src/scenery.js) and name it in the track's `scenery` field.
 

@@ -1,8 +1,21 @@
 import * as THREE from 'three';
 
 export const GRAVITY = 24;
+
+/**
+ * Limits of the visual body motion (suspension pitch/roll/compression) and of the steered front
+ * wheels. Shared with the model tests, which check wheels never pass through the bodywork
+ * anywhere inside these limits.
+ */
+export const VISUAL = {
+  maxPitch: 0.05,
+  maxRoll: 0.06,
+  steerFactor: 1,                                     // front-wheel angle = steer angle x this
+  maxSteer: (spec) => Math.min(spec.steer, 0.5),      // largest visual steering angle
+  minComp: () => -0.03,                               // deepest suspension compression (landing)
+};
 // Grip multipliers for sealed road surfaces (loose ones — dirt, mud — depend on the vehicle).
-const ROAD_GRIP = { asphalt: 1, carpet: 1.08, sandrug: 1.02, foam: 1.04, linoleum: 0.8, garagefloor: 0.96, bathtiles: 0.8 };
+const ROAD_GRIP = { asphalt: 1, carpet: 1.08, sandrug: 1.02, foam: 1.04, linoleum: 0.8, garagefloor: 0.96, bathtiles: 0.8, saltroad: 0.95, shopfloor: 0.92 };
 // Loose surfaces: [grip base, grip per offroad, top-speed base, top-speed per offroad]
 const LOOSE = {
   dirt: [0.66, 0.3, 0.74, 0.26],
@@ -25,7 +38,7 @@ export class Car {
     this.name = name;
     this.isPlayer = isPlayer;
     this.speedMul = speedMul;
-    this.mass = spec.body === 'monster' ? 1.8 : spec.body === 'sct' ? 1.3 : 1;
+    this.mass = spec.mass ?? (spec.body === 'monster' ? 1.8 : spec.body === 'sct' ? 1.3 : 1);
     this.radius = Math.max(spec.wheelbase, spec.track) * 0.62 + 0.2;
     this.halfWidth = spec.track / 2 + spec.wheelW / 2;
     this.pos = new THREE.Vector3();
@@ -280,6 +293,7 @@ export class Car {
   /** Update the 3D model from the physics state. */
   syncModel(dt) {
     const m = this.model, s = this.spec, tr = this.track;
+    if (m.animate) m.animate(performance.now() / 1000);
     m.root.position.copy(this.pos);
     m.root.rotation.order = 'YXZ';
     m.root.rotation.y = this.yaw;
@@ -299,15 +313,15 @@ export class Car {
 
     // Suspension: body squats/leans with acceleration
     const softness = 0.012 + s.bounce * 0.02;
-    const pitchT = clamp(-this.accelF * softness * 0.6, -0.12, 0.12);
-    const rollT = clamp(this.yawRate * this.forwardSpeed * softness * 0.35, -0.16, 0.16);
+    const pitchT = clamp(-this.accelF * softness * 0.6, -VISUAL.maxPitch, VISUAL.maxPitch);
+    const rollT = clamp(this.yawRate * this.forwardSpeed * softness * 0.35, -VISUAL.maxRoll, VISUAL.maxRoll);
     m.body.rotation.x += (pitchT - m.body.rotation.x) * clamp(dt * 8, 0, 1);
     m.body.rotation.z += (rollT - m.body.rotation.z) * clamp(dt * 8, 0, 1);
     // spring-damper for landings
     const k = 160, damp = 10 - s.bounce * 7;
     this.compV += (-k * this.comp - damp * this.compV) * dt;
     this.comp += this.compV * dt;
-    this.comp = clamp(this.comp, -s.ride * 0.8 - 0.05, 0.3);
+    this.comp = clamp(this.comp, VISUAL.minComp(s), 0.3);
     m.body.position.y = s.ride + this.comp;
 
     // Wheels
@@ -317,7 +331,7 @@ export class Car {
     this.wheelSpin += spinRate * dt;
     for (const w of m.wheels) {
       w.spin.rotation.x = this.wheelSpin * (s.wheelR / (w.r || s.wheelR)); // smaller wheels turn faster
-      if (w.front) w.pivot.rotation.y = this.steerAngle * 1.4;
+      if (w.front) w.pivot.rotation.y = clamp(this.steerAngle * VISUAL.steerFactor, -VISUAL.maxSteer(s), VISUAL.maxSteer(s));
       w.pivot.position.y = (w.r || s.wheelR) + (this.grounded ? 0 : -0.06);
     }
   }

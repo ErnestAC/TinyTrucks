@@ -223,6 +223,39 @@ export const TEX = {
     noise(g, s, r, '#7fb8d8', 0.22, 20000, 2.5); // fluffy pile
     blotches(g, s, r, 'rgba(255,255,255,0.12)', 14, 10, 40);
   }),
+  saltroad: () => canvasTex('saltroad', 512, (g, s, r) => {
+    // compacted salt racing line: off-white with tyre-polished lanes
+    noise(g, s, r, '#dcd8cf', 0.1, 30000, 2);
+    g.strokeStyle = 'rgba(120,115,105,0.25)'; g.lineWidth = 18;
+    for (const x of [s * 0.3, s * 0.7]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, s); g.stroke(); }
+  }),
+  salt: () => canvasTex('salt', 512, (g, s, r) => {
+    // dazzling white crust with hexagonal cracks
+    noise(g, s, r, '#f3f1ea', 0.06, 20000, 2);
+    g.strokeStyle = 'rgba(150,145,130,0.35)'; g.lineWidth = 2;
+    for (let i = 0; i < 70; i++) {
+      const cx = r() * s, cy = r() * s, rad = 18 + r() * 26;
+      g.beginPath();
+      for (let k = 0; k <= 6; k++) { const a = (k / 6) * Math.PI * 2 + r() * 0.3; const px = cx + Math.cos(a) * rad, py = cy + Math.sin(a) * rad; k ? g.lineTo(px, py) : g.moveTo(px, py); }
+      g.stroke();
+    }
+  }),
+  shopfloor: () => canvasTex('shopfloor', 512, (g, s, r) => {
+    // polished grey concrete with soft reflections
+    noise(g, s, r, '#9aa1a8', 0.08, 30000, 2);
+    blotches(g, s, r, 'rgba(255,255,255,0.12)', 14, 40, 110);
+    g.strokeStyle = 'rgba(60,65,70,0.3)'; g.lineWidth = 2; g.strokeRect(0, 0, s, s);
+  }),
+  leaves: () => canvasTex('leaves', 512, (g, s, r) => {
+    // grass covered in fallen leaves
+    noise(g, s, r, '#5d6b2f', 0.2, 20000, 2);
+    const cols = ['#c8501e', '#e08a1e', '#b23a12', '#e3b23c', '#8a3a12'];
+    for (let i = 0; i < 1400; i++) {
+      g.fillStyle = cols[Math.floor(r() * cols.length)];
+      g.save(); g.translate(r() * s, r() * s); g.rotate(r() * 6);
+      g.beginPath(); g.ellipse(0, 0, 5 + r() * 4, 2.5 + r() * 2, 0, 0, Math.PI * 2); g.fill(); g.restore();
+    }
+  }),
   curb: () => canvasTex('curb', 64, (g, s) => {
     g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, s, s);
     g.fillStyle = '#d32f2f'; g.fillRect(0, 0, s, s / 2);

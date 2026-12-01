@@ -172,3 +172,35 @@ body.mp .sp-only { display: none !important; }
   #mp-chat { height: 130px; }
   .mp-room b { font-size: 22px; }
 }
+
+/* ---------- Main menu: one screen, no scrolling, sized by screen height ---------- */
+#menu { overflow: hidden; justify-content: space-between; gap: clamp(3px, 1.2vh, 14px); padding: clamp(6px, 2vh, 24px) 16px; }
+#menu .menu-title { font-size: clamp(22px, 7vh, 64px); margin: 0; line-height: 1; }
+#menu .pickers { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(8px, 2vw, 22px); width: min(1040px, 100%); flex: 1 1 auto; min-height: 0; }
+#menu .picker { background: #0008; border-radius: 14px; padding: clamp(4px, 1.2vh, 14px) clamp(6px, 1.2vw, 16px); display: flex; flex-direction: column; align-items: center; min-height: 0; min-width: 0; border: 3px solid transparent; }
+#menu .picker h2 { margin: 0; font-size: clamp(10px, 1.9vh, 15px); }
+#menu .count { opacity: .6; letter-spacing: 1px; margin-left: 6px; }
+#menu .pick-main { display: flex; align-items: center; gap: clamp(4px, 1vw, 12px); width: 100%; flex: 1 1 auto; min-height: 0; }
+#menu .pick-view { flex: 1; min-width: 0; height: 100%; max-height: 240px; min-height: 40px; display: flex; align-items: center; justify-content: center; touch-action: pan-y; cursor: grab; }
+#menu .pick-view canvas { max-width: 100%; max-height: 100%; width: auto; height: 100%; aspect-ratio: 5 / 3; object-fit: contain; border-radius: 10px; background: #2a344866; }
+#menu .arrow { flex: none; width: clamp(30px, 6vh, 54px); height: clamp(30px, 6vh, 54px); border-radius: 50%; border: 2px solid #ffffff44; background: #1c2433; color: #ffcc00; font-size: clamp(20px, 5vh, 40px); line-height: 1; cursor: pointer; padding: 0 0 4px; }
+#menu .arrow:hover { background: #2b3346; }
+#menu .pick-name { font-weight: bold; font-size: clamp(13px, 3.2vh, 24px); margin-top: clamp(1px, .6vh, 6px); text-align: center; }
+#menu .pick-sub { font-size: clamp(10px, 1.9vh, 14px); opacity: .7; text-align: center; min-height: 1.2em; }
+#menu .pick-sub.best { color: #ffcc00; opacity: .9; }
+#menu #car-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 10px; width: 100%; max-width: 440px; margin: clamp(1px, .6vh, 8px) auto 0; font-size: clamp(9px, 1.6vh, 12px); }
+#menu .stat .bar { height: clamp(3px, .7vh, 6px); }
+#menu .opts { gap: clamp(6px, 1.4vw, 18px); width: auto; }
+#menu .opts label { font-size: clamp(11px, 1.9vh, 14px); }
+#menu .opts select { padding: clamp(2px, .6vh, 6px) 8px; font-size: clamp(11px, 1.9vh, 14px); }
+#menu .actions { display: flex; gap: clamp(8px, 1.6vw, 18px); justify-content: center; flex-wrap: wrap; }
+#menu .actions button.big { font-size: clamp(13px, 3vh, 20px); padding: clamp(5px, 1.6vh, 14px) clamp(16px, 3vw, 40px); min-width: clamp(140px, 20vw, 260px); }
+#menu #pad-status { font-size: clamp(10px, 1.7vh, 13px); }
+#menu .picker.focused { border-color: #4fc3ff; transform: none; outline: none !important; }
+@media (max-height: 760px) { #menu .help { display: none; } }
+@media (max-height: 460px) { #menu #pad-status { display: none; } }
+/* portrait phones: stack the two pickers */
+@media (max-aspect-ratio: 4/5) {
+  #menu .pickers { grid-template-columns: 1fr; }
+  #menu #car-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

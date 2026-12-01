@@ -90,58 +90,121 @@ function leafGeo(len = 2.6, wid = 0.9) {
 // ---------------------------------------------------------------------------
 const plush = (color) => std(color, { roughness: 1 });
 
-function lion(s = 1) {
-  const g = new THREE.Group();
-  const fur = plush(0xd9a441), mane = plush(0x8a4b1c), dark = std(0x2a1a10);
-  g.add(mesh(new THREE.SphereGeometry(3, 16, 12).scale(1.5, 1, 1), fur, 0, 4.2, 0));
-  for (const [x, z] of [[-2.8, -1.6], [-2.8, 1.6], [2.4, -1.6], [2.4, 1.6]]) g.add(mesh(new THREE.CylinderGeometry(0.9, 1, 3.4, 10), fur, x, 1.7, z));
-  g.add(mesh(new THREE.TorusGeometry(2.4, 1.3, 10, 18), mane, 4.6, 6.3, 0)).rotation.y = Math.PI / 2;
-  g.add(mesh(new THREE.SphereGeometry(2.2, 14, 12), fur, 5.0, 6.3, 0));
-  g.add(mesh(new THREE.SphereGeometry(0.9, 10, 8), plush(0xf0d9a8), 6.9, 5.8, 0));
-  for (const z of [-0.8, 0.8]) g.add(mesh(new THREE.SphereGeometry(0.28, 8, 6), dark, 6.7, 6.9, z));
-  const tail = mesh(new THREE.CylinderGeometry(0.25, 0.25, 4, 6), fur, -5, 5, 0);
-  tail.rotation.z = 0.9; g.add(tail);
-  g.add(mesh(new THREE.SphereGeometry(0.7, 8, 6), mane, -6.6, 6.2, 0));
-  g.scale.setScalar(s);
-  return g;
+/** A point on a sphere's surface (centre c, radius r) in direction d — for eyes, noses, ears. */
+const onSphere = (c, r, d, inset = 0) => {
+  const n = new THREE.Vector3(...d).normalize();
+  return [c[0] + n.x * (r - inset), c[1] + n.y * (r - inset), c[2] + n.z * (r - inset)];
+};
+const plushPart = (g, geo, mat, [x, y, z], rot) => { const m = mesh(geo, mat, x, y, z); if (rot) m.rotation.set(...rot); g.add(m); return m; };
+/** A tapered limb (tail, neck…) from point a to point b, with an optional ball at b. */
+function limb(g, a, b, r0, r1, mat, tuft = null) {
+  const A = new THREE.Vector3(...a), Bv = new THREE.Vector3(...b), d = Bv.clone().sub(A);
+  const m = plushPart(g, new THREE.CylinderGeometry(r1, r0, d.length(), 10), mat, A.clone().lerp(Bv, 0.5).toArray());
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+  if (tuft) plushPart(g, new THREE.SphereGeometry(tuft.r, 10, 8), tuft.mat, b);
+  return m;
 }
 
-function giraffe(s = 1) {
+/** Plush lion facing +X: fluffy mane framing the face, muzzle, nose, eyes, ears, paws, tufted tail. */
+export function lion(s = 1) {
   const g = new THREE.Group();
-  const fur = plush(0xf2c14e), spot = plush(0x9a5a22);
-  g.add(mesh(new THREE.SphereGeometry(3, 16, 12).scale(1.5, 0.9, 0.9), fur, 0, 9, 0));
-  for (const [x, z] of [[-2.8, -1.3], [-2.8, 1.3], [2.8, -1.3], [2.8, 1.3]]) g.add(mesh(new THREE.CylinderGeometry(0.6, 0.7, 8, 10), fur, x, 4, z));
-  const neck = mesh(new THREE.CylinderGeometry(0.9, 1.3, 11, 12), fur, 4.6, 14.5, 0);
-  neck.rotation.z = -0.45; g.add(neck);
-  g.add(mesh(new THREE.SphereGeometry(1.7, 14, 10).scale(1.5, 1, 1), fur, 7.4, 19.6, 0));
-  for (const z of [-0.6, 0.6]) g.add(mesh(new THREE.CylinderGeometry(0.15, 0.15, 1.4, 6), spot, 6.9, 21.3, z));
-  // spots
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    g.add(mesh(new THREE.SphereGeometry(0.7, 8, 6).scale(1, 1, 0.3), spot, Math.cos(a) * 3.2, 9 + Math.sin(a * 3) * 1.2, (i % 2 ? 1 : -1) * 2.55));
+  const fur = plush(0xe0a84a), mane = plush(0x9a5222), light = plush(0xf3dcb0), dark = std(0x2a1a10, { roughness: 0.5 });
+  plushPart(g, new THREE.SphereGeometry(3, 20, 14).scale(1.35, 1, 1), fur, [0, 4.4, 0]);
+  for (const [x, z] of [[-2.7, -1.5], [-2.7, 1.5], [2.3, -1.5], [2.3, 1.5]]) {
+    plushPart(g, new THREE.CylinderGeometry(0.95, 1.05, 3.2, 12), fur, [x, 1.9, z]);
+    plushPart(g, new THREE.SphereGeometry(1.1, 12, 10).scale(1.2, 0.7, 1), light, [x + 0.3, 0.6, z]); // paws
   }
-  g.scale.setScalar(s);
-  return g;
-}
-
-function elephant(s = 1) {
-  const g = new THREE.Group();
-  const fur = plush(0x8f9aa8), inner = plush(0xe6a6b5);
-  g.add(mesh(new THREE.SphereGeometry(4, 16, 12).scale(1.35, 1, 1), fur, 0, 6.5, 0));
-  for (const [x, z] of [[-3, -2], [-3, 2], [3, -2], [3, 2]]) g.add(mesh(new THREE.CylinderGeometry(1.3, 1.4, 4, 12), fur, x, 2, z));
-  g.add(mesh(new THREE.SphereGeometry(3, 14, 12), fur, 5.2, 8.5, 0));
+  const head = [4.6, 6.8, 0], hr = 2.1;
+  plushPart(g, new THREE.IcosahedronGeometry(3.1, 1).scale(0.7, 1, 1), new THREE.MeshStandardMaterial({ color: 0x9a5222, roughness: 1, flatShading: true }), [3.9, 6.9, 0]); // mane
+  plushPart(g, new THREE.SphereGeometry(hr, 18, 14), fur, head);
+  plushPart(g, new THREE.SphereGeometry(1, 14, 10).scale(0.8, 0.7, 1.15), light, onSphere(head, hr, [1, -0.35, 0], 0.45));    // muzzle
+  plushPart(g, new THREE.SphereGeometry(0.38, 10, 8).scale(0.8, 0.7, 1.1), dark, onSphere(head, hr, [1, 0.0, 0], -0.25));     // nose
   for (const z of [-1, 1]) {
-    const ear = mesh(new THREE.SphereGeometry(2.6, 12, 10).scale(0.25, 1, 1), inner, 4.4, 9, z * 3);
-    ear.rotation.y = z * 0.5; g.add(ear);
+    plushPart(g, new THREE.SphereGeometry(0.28, 10, 8), dark, onSphere(head, hr, [0.8, 0.42, z * 0.48], 0.05));                 // eyes
+    plushPart(g, new THREE.SphereGeometry(0.7, 12, 8).scale(0.45, 1, 1), fur, onSphere(head, hr, [0.05, 0.8, z * 0.65], 0.1));  // ears
   }
-  // curled trunk out of 4 shrinking segments
-  let x = 7.8, y = 7.6, a = -1.3;
-  for (let i = 0; i < 4; i++) {
-    const seg = mesh(new THREE.CylinderGeometry(0.9 - i * 0.15, 1 - i * 0.15, 2, 10), fur, x, y, 0);
-    seg.rotation.z = a; g.add(seg);
-    x += Math.sin(-a) * 1.7; y -= Math.cos(a) * 1.7; a += 0.45;
+  limb(g, [-3.6, 5.0, 0], [-6.7, 6.9, 0], 0.28, 0.2, fur, { r: 0.75, mat: mane }); // tail curling up, with its tuft
+  g.scale.setScalar(s);
+  return g;
+}
+
+/** Plush giraffe facing +X: spots sit on the body and neck surfaces, face details, mane, hooves, tail. */
+export function giraffe(s = 1) {
+  const g = new THREE.Group();
+  const fur = plush(0xf2c14e), spot = plush(0x9a5a22), dark = std(0x2a1a10, { roughness: 0.5 });
+  const body = [0, 9, 0], ax = [4.5, 2.7, 2.7]; // ellipsoid radii
+  plushPart(g, new THREE.SphereGeometry(1, 20, 14).scale(...ax), fur, body);
+  for (const [x, z] of [[-2.8, -1.3], [-2.8, 1.3], [2.8, -1.3], [2.8, 1.3]]) {
+    plushPart(g, new THREE.CylinderGeometry(0.6, 0.7, 7.6, 10), fur, [x, 4.2, z]);
+    plushPart(g, new THREE.CylinderGeometry(0.75, 0.8, 0.8, 10), dark, [x, 0.4, z]); // hooves
   }
-  for (const z of [-1.2, 1.2]) g.add(mesh(new THREE.SphereGeometry(0.35, 8, 6), std(0x1a1a1a), 7.4, 9.6, z));
+  // spots: points on the ellipsoid surface, flattened along the surface normal
+  const n = new THREE.Vector3(), p = new THREE.Vector3();
+  const spotGeo = new THREE.SphereGeometry(0.75, 10, 8).scale(1, 1, 0.25);
+  for (let i = 0; i < 22; i++) {
+    const u = 0.55 + (i % 11) * 0.19, v = (i < 11 ? 1 : -1) * (0.35 + ((i * 7) % 5) * 0.28);
+    n.set(Math.cos(u) * 0.95, Math.sin(u) * Math.cos(v), Math.sin(u) * Math.sin(v));
+    if (n.y < -0.3) continue; // not on the belly
+    p.set(n.x * ax[0], n.y * ax[1], n.z * ax[2]).add(new THREE.Vector3(...body));
+    const normal = new THREE.Vector3(n.x / ax[0], n.y / ax[1], n.z / ax[2]).normalize();
+    const m = plushPart(g, spotGeo, spot, [p.x, p.y, p.z]);
+    m.lookAt(p.clone().add(normal));
+  }
+  // neck from the shoulders up to the head, with spots and a short mane
+  const neckBase = new THREE.Vector3(3.2, 10.6, 0), neckTop = new THREE.Vector3(6.6, 19, 0);
+  const neckDir = neckTop.clone().sub(neckBase), neckLen = neckDir.length();
+  const neck = plushPart(g, new THREE.CylinderGeometry(0.85, 1.25, neckLen, 14), fur, neckBase.clone().lerp(neckTop, 0.5).toArray());
+  neck.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), neckDir.clone().normalize());
+  const side = new THREE.Vector3(neckDir.y, -neckDir.x, 0).normalize(); // forward-facing side of the neck
+  for (let k = 1; k < 5; k++) {
+    const q = neckBase.clone().lerp(neckTop, k / 5);
+    for (const zs of [-1, 1]) {
+      const r = 1.25 - 0.4 * (k / 5);
+      const m = plushPart(g, spotGeo, spot, [q.x + side.x * 0.2, q.y + side.y * 0.2, q.z + zs * r * 0.98]);
+      m.lookAt(m.position.clone().add(new THREE.Vector3(0, 0, zs)));
+    }
+    const mm = plushPart(g, new THREE.BoxGeometry(0.35, 1.4, 0.35), spot, [q.x - side.x * 1.05, q.y - side.y * 1.05, 0]); // mane
+    mm.quaternion.copy(neck.quaternion);
+  }
+  const head = [7.4, 19.8, 0], hr = 1.55;
+  plushPart(g, new THREE.SphereGeometry(hr, 16, 12).scale(1.45, 1, 1), fur, head);
+  plushPart(g, new THREE.SphereGeometry(0.9, 12, 10).scale(1, 0.8, 1), plush(0xd9a441), [head[0] + 1.7, head[1] - 0.35, 0]); // snout
+  for (const z of [-1, 1]) {
+    plushPart(g, new THREE.SphereGeometry(0.24, 10, 8), dark, [head[0] + 0.7, head[1] + 0.55, z * 1.0]);  // eyes
+    plushPart(g, new THREE.CylinderGeometry(0.13, 0.13, 1.3, 6), spot, [head[0] - 0.4, head[1] + 1.8, z * 0.45]); // ossicones
+    plushPart(g, new THREE.SphereGeometry(0.26, 8, 6), spot, [head[0] - 0.4, head[1] + 2.5, z * 0.45]);
+    plushPart(g, new THREE.ConeGeometry(0.35, 0.9, 8), fur, [head[0] - 0.9, head[1] + 1.1, z * 1.15], [z * 0.9, 0, 0]); // ears
+  }
+  limb(g, [-4.2, 9.4, 0], [-5.0, 6.8, 0], 0.16, 0.12, fur, { r: 0.42, mat: spot }); // tail hanging from the rump
+  g.scale.setScalar(s);
+  return g;
+}
+
+/** Plush elephant facing +X: one smooth curled trunk growing from the face, layered ears, tusks, tail. */
+export function elephant(s = 1) {
+  const g = new THREE.Group();
+  const fur = plush(0x8f9aa8), inner = plush(0xe6a6b5), dark = std(0x1a1a1a, { roughness: 0.5 }), ivory = plush(0xfff8e1);
+  plushPart(g, new THREE.SphereGeometry(4, 20, 14).scale(1.35, 1, 1), fur, [0, 6.6, 0]);
+  for (const [x, z] of [[-3, -2], [-3, 2], [3, -2], [3, 2]]) {
+    plushPart(g, new THREE.CylinderGeometry(1.3, 1.45, 4.2, 14), fur, [x, 2.1, z]);
+    plushPart(g, new THREE.CylinderGeometry(1.5, 1.5, 0.3, 14), plush(0xd7dbe0), [x, 0.15, z]); // toe pads
+  }
+  const head = [5.4, 8.8, 0], hr = 3;
+  plushPart(g, new THREE.SphereGeometry(hr, 18, 14), fur, head);
+  // trunk: one tube along a curve that starts inside the face and curls up at the tip
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(7.4, 8.4, 0), new THREE.Vector3(8.9, 7.0, 0), new THREE.Vector3(9.5, 4.8, 0),
+    new THREE.Vector3(9.3, 3.0, 0), new THREE.Vector3(10.3, 2.4, 0), new THREE.Vector3(11.0, 3.2, 0),
+  ]);
+  plushPart(g, new THREE.TubeGeometry(curve, 40, 0.8, 12, false), fur, [0, 0, 0]);
+  plushPart(g, new THREE.SphereGeometry(0.8, 12, 10), fur, [11.0, 3.2, 0]); // rounded tip
+  for (const z of [-1, 1]) {
+    plushPart(g, new THREE.SphereGeometry(2.8, 16, 12).scale(0.25, 1, 0.85), fur, [4.4, 9.4, z * 2.9], [0, z * -0.35, 0]);   // ear
+    plushPart(g, new THREE.SphereGeometry(2.3, 16, 12).scale(0.15, 0.85, 0.7), inner, [4.75, 9.3, z * 2.95], [0, z * -0.35, 0]); // pink inside
+    plushPart(g, new THREE.SphereGeometry(0.36, 10, 8), dark, onSphere(head, hr, [0.62, 0.45, z * 0.62], 0.05)); // eyes
+    plushPart(g, new THREE.ConeGeometry(0.32, 2, 10), ivory, [8.0, 6.9, z * 1.1], [0, 0, -1.9]);                  // tusks
+  }
+  limb(g, [-5.0, 7.0, 0], [-6.0, 4.6, 0], 0.18, 0.13, fur, { r: 0.36, mat: dark }); // tail hanging from the rump
   g.scale.setScalar(s);
   return g;
 }
@@ -201,10 +264,10 @@ export const SCENERY = {
 
     // Plush animals and slippers
     const pl = place(9, 10, 2); if (pl) { const l = lion(1); l.position.set(pl.x, 0, pl.z); l.rotation.y = R() * 6; group.add(l); }
-    for (let i = 0; i < 2; i++) { const pg = place(8, 14, 2); if (pg) { const g = giraffe(0.9 + R() * 0.2); g.position.set(pg.x, 0, pg.z); g.rotation.y = R() * 6; group.add(g); } }
+    for (let i = 0; i < 2; i++) { const pg = place(12, 14, 2); if (pg) { const g = giraffe(0.9 + R() * 0.2); g.position.set(pg.x, 0, pg.z); g.rotation.y = R() * 6; group.add(g); } }
     const slipper = new THREE.SphereGeometry(1, 16, 10).scale(5, 2.2, 10);
     const slippers = [];
-    for (let i = 0; i < 2; i++) { const p = place(10, 6, 1); if (p) { const ry = R() * 6; for (const o of [-3.5, 3.5]) slippers.push({ x: p.x + Math.cos(ry) * o, y: 1.5, z: p.z - Math.sin(ry) * o, ry: ry + (R() - 0.5) * 0.4, color: 0xf48fb1 }); } }
+    for (let i = 0; i < 2; i++) { const p = place(14, 6, 1); if (p) { const ry = R() * 6; for (const o of [-3.5, 3.5]) slippers.push({ x: p.x + Math.cos(ry) * o, y: 1.5, z: p.z - Math.sin(ry) * o, ry: ry + (R() - 0.5) * 0.4, color: 0xf48fb1 }); } }
     inst(group, slipper, std(0xffffff, { roughness: 1 }), slippers);
   },
 
@@ -498,7 +561,7 @@ Object.assign(SCENERY, {
       group.add(ice);
     }
     const drifts = [];
-    t._scatter(R, 30, 3, 40, (x, z) => drifts.push({ x, y: -0.4, z, sx: 4 + R() * 6, sy: 1 + R() * 1.5, sz: 4 + R() * 6 }));
+    t._scatter(R, 30, 11, 40, (x, z) => drifts.push({ x, y: -0.4, z, sx: 4 + R() * 6, sy: 1 + R() * 1.5, sz: 4 + R() * 6 }));
     inst(group, new THREE.SphereGeometry(1, 14, 8), snow, drifts);
   },
 
@@ -735,6 +798,122 @@ Object.assign(SCENERY, {
     inst(group, new THREE.CylinderGeometry(1.4, 1.6, 1, 14), std(0xffffff, { roughness: 0.3 }), bottles);
     inst(group, new THREE.CylinderGeometry(0.7, 0.9, 1.2, 10), std(0x263238), caps);
     inst(group, new THREE.CylinderGeometry(3, 3, 9, 18), std(0xffffff, { roughness: 1 }), towels);
+  },
+});
+
+Object.assign(SCENERY, {
+  saltflats(t, group, R) {
+    // endless salt: distant blue mountains, a timing tower, team trailers, flags
+    const b = t.bounds(), cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+    const peaks = [];
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2 + R() * 0.2, d = 380 + R() * 60, h = 30 + R() * 50, w = 60 + R() * 80;
+      peaks.push({ x: cx + Math.cos(a) * d, y: h / 2 - 1, z: cz + Math.sin(a) * d, sx: w, sy: h, sz: w * 0.7, ry: R() * 3, color: new THREE.Color().setHSL(0.6, 0.25, 0.55 + R() * 0.12) });
+    }
+    inst(group, new THREE.ConeGeometry(0.5, 1, 6), std(0xffffff, { flatShading: true, fog: true }), peaks, false);
+    const place = placer(t, R);
+    const pt = place(6, 4, 2);
+    if (pt) {
+      const tower = new THREE.Group();
+      tower.add(mesh(new THREE.BoxGeometry(7, 16, 7), std(0xeeeeee), 0, 8, 0));
+      tower.add(mesh(new THREE.BoxGeometry(8, 3.4, 8), std(0x24406e, { roughness: 0.1, metalness: 0.6 }), 0, 17.7, 0));
+      tower.add(mesh(new THREE.BoxGeometry(9, 0.8, 9), std(0xd32f2f), 0, 19.8, 0));
+      tower.position.set(pt.x, 0, pt.z);
+      group.add(tower);
+    }
+    const trailers = [];
+    for (let i = 0; i < 5; i++) { const p = place(9, 18, 2); if (p) trailers.push({ x: p.x, y: 3.5, z: p.z, ry: R() * 3, color: [0xf5f5f5, 0x1e88e5, 0xd32f2f, 0xfdd835, 0x43a047][i] }); }
+    inst(group, new THREE.BoxGeometry(6, 7, 16), std(0xffffff, { roughness: 0.4, metalness: 0.3 }), trailers);
+    const poles = [], flags = [];
+    t._scatter(R, 24, 2, 10, (x, z) => { poles.push({ x, y: 2.5, z }); flags.push({ x: x + 0.7, y: 4.4, z, color: (poles.length % 2) ? 0x111111 : 0xffffff }); });
+    inst(group, new THREE.CylinderGeometry(0.06, 0.06, 5, 5), std(0x333333), poles);
+    inst(group, new THREE.BoxGeometry(1.4, 0.9, 0.04), std(0xffffff), flags);
+  },
+
+  toystore(t, group, R) {
+    roomShell(t, group, { color: 0xf4f6f8 });
+    const place = placer(t, R);
+    // shelving units around the edge, stacked with colourful boxes
+    const frames = [], boxes = [];
+    const shelf = (x, z, ry, len) => {
+      frames.push({ x, y: 12, z, sx: len, sy: 24, sz: 5, ry, color: 0xb0bec5 });
+      for (let level = 0; level < 4; level++) for (let k = 0; k < Math.floor(len / 4); k++) {
+        const off = -len / 2 + 2 + k * 4;
+        boxes.push({ x: x + Math.cos(ry) * off, y: 2.2 + level * 6, z: z - Math.sin(ry) * off, sx: 3.2, sy: 3.4 + R() * 1.5, sz: 4.4, ry, color: new THREE.Color().setHSL(R(), 0.75, 0.5) });
+      }
+    };
+    for (let i = 0; i < 6; i++) { const p = place(14, 26, 2); if (p) shelf(p.x, p.z, R() < 0.5 ? 0 : Math.PI / 2, 26); }
+    inst(group, new THREE.BoxGeometry(1, 1, 1), std(0xffffff, { metalness: 0.4, roughness: 0.5 }), frames);
+    inst(group, new THREE.BoxGeometry(1, 1, 1), std(0xffffff, { roughness: 0.5 }), boxes);
+    // giant teddy bear
+    const pb = place(9, 12, 2);
+    if (pb) {
+      const bear = new THREE.Group(), fur = std(0x9c6b3e, { roughness: 1 }), muzzle = std(0xe2c29a, { roughness: 1 });
+      bear.add(mesh(new THREE.SphereGeometry(5, 18, 14), fur, 0, 5, 0));
+      bear.add(mesh(new THREE.SphereGeometry(3.6, 18, 14), fur, 0, 12, 0));
+      for (const sx of [-1, 1]) { bear.add(mesh(new THREE.SphereGeometry(1.3, 12, 10), fur, sx * 2.8, 15, 0)); bear.add(mesh(new THREE.SphereGeometry(1.6, 12, 10), fur, sx * 5, 5.5, 1.5)); bear.add(mesh(new THREE.SphereGeometry(1.8, 12, 10), fur, sx * 2.6, 1.6, 3.6)); }
+      bear.add(mesh(new THREE.SphereGeometry(1.5, 12, 10), muzzle, 0, 11.4, 3.1));
+      for (const sx of [-1, 1]) bear.add(mesh(new THREE.SphereGeometry(0.35, 8, 6), std(0x111111), sx * 1.2, 13, 3.1));
+      bear.add(mesh(new THREE.TorusGeometry(2.6, 0.5, 8, 20), std(0xd32f2f), 0, 9, 0)).rotation.x = Math.PI / 2; // bow
+      bear.position.set(pb.x, 0, pb.z); bear.rotation.y = R() * 6;
+      group.add(bear);
+    }
+    // shopping cart (wire basket) and loose toys
+    const pc = place(6, 10, 1);
+    if (pc) {
+      const cart = new THREE.Group(), wire = std(0xc0c4c8, { metalness: 0.8, roughness: 0.3, wireframe: true });
+      cart.add(mesh(new THREE.BoxGeometry(6, 4, 9), wire, 0, 5, 0));
+      for (const [x, z] of [[-2.5, -3.8], [2.5, -3.8], [-2.5, 3.8], [2.5, 3.8]]) cart.add(mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.4, 10), std(0x222222), x, 0.6, z));
+      cart.position.set(pc.x, 0, pc.z); cart.rotation.y = R() * 6;
+      group.add(cart);
+    }
+    const balls = [];
+    t._scatter(R, 14, 2.5, 10, (x, z) => balls.push({ x, y: 1.5, z, s: 1.5, color: [0xff1744, 0x2979ff, 0xffea00, 0x00e676][Math.floor(R() * 4)] }));
+    inst(group, new THREE.SphereGeometry(1, 16, 12), std(0xffffff, { roughness: 0.3 }), balls);
+  },
+
+  autumn(t, group, R) {
+    const place = placer(t, R);
+    // golden / red trees with several canopy blobs
+    const trunks = [], crowns = [];
+    for (let i = 0; i < 55; i++) {
+      const p = place(5, 40, 3);
+      if (!p) break;
+      const s = 0.8 + R() * 0.7, hue = 0.03 + R() * 0.09;
+      trunks.push({ x: p.x, y: 2.2 * s, z: p.z, s });
+      for (let k = 0; k < 3; k++) {
+        const a = R() * 6, o = k ? 1.4 * s : 0;
+        crowns.push({ x: p.x + Math.cos(a) * o, y: (5 + R() * 1.2) * s, z: p.z + Math.sin(a) * o, s: (k ? 1.6 : 2.4) * s, ry: R() * 3, color: new THREE.Color().setHSL(hue, 0.75, 0.42 + R() * 0.1) });
+      }
+    }
+    inst(group, new THREE.CylinderGeometry(0.35, 0.5, 4.4, 8), std(0x5d4037), trunks);
+    inst(group, new THREE.IcosahedronGeometry(1, 0), std(0xffffff, { flatShading: true }), crowns);
+    // leaf piles, benches, lamp posts
+    const piles = [];
+    t._scatter(R, 30, 5, 30, (x, z) => piles.push({ x, y: 0, z, sx: 2.5 + R() * 2, sy: 1 + R() * 0.8, sz: 2.5 + R() * 2, color: new THREE.Color().setHSL(0.05 + R() * 0.06, 0.8, 0.4) }));
+    inst(group, new THREE.SphereGeometry(1, 12, 8), std(0xffffff, { flatShading: true }), piles);
+    const seats = [], legs = [], lamps = [], heads = [];
+    for (let i = 0; i < 6; i++) {
+      const p = place(3, 8, 1);
+      if (!p) break;
+      const ry = R() * 6;
+      seats.push({ x: p.x, y: 1.4, z: p.z, ry }, { x: p.x - Math.sin(ry) * 0.7, y: 2.3, z: p.z - Math.cos(ry) * 0.7, ry, rx: 0.15 });
+      for (const o of [-1.6, 1.6]) legs.push({ x: p.x + Math.cos(ry) * o, y: 0.7, z: p.z - Math.sin(ry) * o, ry });
+    }
+    for (let i = 0; i < 8; i++) { const p = place(1, 4, 1); if (p) { lamps.push({ x: p.x, y: 3.5, z: p.z }); heads.push({ x: p.x, y: 7.2, z: p.z }); } }
+    inst(group, new THREE.BoxGeometry(4, 0.25, 1.1), std(0x8d6e4a), seats);
+    inst(group, new THREE.BoxGeometry(0.3, 1.4, 1.1), std(0x2b2b2b, { metalness: 0.6 }), legs);
+    inst(group, new THREE.CylinderGeometry(0.12, 0.16, 7, 6), std(0x2b2b2b, { metalness: 0.6 }), lamps);
+    inst(group, new THREE.SphereGeometry(0.45, 10, 8), new THREE.MeshStandardMaterial({ color: 0xfff1c4, emissive: 0xffd88a, emissiveIntensity: 1.2 }), heads, false);
+    // a pond with ducks
+    const pp = place(16, 26, 3);
+    if (pp) {
+      const water = mesh(new THREE.CircleGeometry(15, 40), std(0x3f7fa8, { roughness: 0.08, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), pp.x, -0.03, pp.z);
+      water.rotation.x = -Math.PI / 2; group.add(water);
+      const ducks = [];
+      for (let k = 0; k < 4; k++) { const a = R() * 6, d = R() * 9; ducks.push({ x: pp.x + Math.cos(a) * d, y: 0.4, z: pp.z + Math.sin(a) * d, sx: 1.1, sy: 0.6, sz: 0.7, ry: R() * 6 }); }
+      inst(group, new THREE.SphereGeometry(1, 12, 8), std(0xf5f5f5), ducks);
+    }
   },
 });
 

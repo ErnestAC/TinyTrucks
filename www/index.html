@@ -51,19 +51,31 @@
 
   <!-- Menus -->
   <div id="menu" class="screen">
-    <h1>TINY<span>TRUCKS</span></h1>
-    <p class="tag">Radio-controlled racing</p>
-
-    <section>
-      <h2>Vehicle</h2>
-      <div id="car-list" class="card-row"></div>
-      <div id="car-stats"></div>
-    </section>
-
-    <section>
-      <h2>Track</h2>
-      <div id="track-list" class="card-row"></div>
-    </section>
+    <h1 class="menu-title">TINY<span>TRUCKS</span></h1>
+    <div class="pickers">
+      <section class="picker" id="car-picker" aria-label="Vehicle">
+        <h2>Vehicle <span id="car-count" class="count"></span></h2>
+        <div class="pick-main">
+          <button type="button" id="car-prev" class="arrow" aria-label="Previous vehicle">&lsaquo;</button>
+          <div class="pick-view" id="car-view"><canvas id="car-thumb" width="300" height="180"></canvas></div>
+          <button type="button" id="car-next" class="arrow" aria-label="Next vehicle">&rsaquo;</button>
+        </div>
+        <div id="car-name" class="pick-name"></div>
+        <div id="car-kind" class="pick-sub"></div>
+        <div id="car-stats"></div>
+      </section>
+      <section class="picker" id="track-picker" aria-label="Track">
+        <h2>Track <span id="track-count" class="count"></span></h2>
+        <div class="pick-main">
+          <button type="button" id="track-prev" class="arrow" aria-label="Previous track">&lsaquo;</button>
+          <div class="pick-view" id="track-view"><canvas id="track-thumb" width="300" height="180"></canvas></div>
+          <button type="button" id="track-next" class="arrow" aria-label="Next track">&rsaquo;</button>
+        </div>
+        <div id="track-name" class="pick-name"></div>
+        <div id="track-desc" class="pick-sub"></div>
+        <div id="track-best" class="pick-sub best"></div>
+      </section>
+    </div>
 
     <section class="opts">
       <label>Laps <select id="opt-laps" class="focusable"><option>2</option><option selected>3</option><option>5</option></select></label>
@@ -72,8 +84,10 @@
       <label>Graphics <select id="opt-gfx" class="focusable"><option value="high" selected>High</option><option value="perf">Performance</option></select></label>
     </section>
 
-    <button type="button" id="btn-start" class="big focusable">START RACE</button>
-    <button type="button" id="btn-mp" class="big alt focusable">MULTIPLAYER</button>
+    <div class="actions">
+      <button type="button" id="btn-start" class="big focusable">START RACE</button>
+      <button type="button" id="btn-mp" class="big alt focusable">MULTIPLAYER</button>
+    </div>
     <div id="pad-status">🎮 No controller detected — press any button on your gamepad / joystick</div>
     <div class="help">
       <b>Keyboard:</b> W/S or ↑/↓ throttle &amp; brake · A/D or ←/→ steer · Space handbrake · C camera · R reset · Esc pause<br>

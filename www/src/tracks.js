@@ -166,6 +166,30 @@ export const TRACKS = [
       { type: 'puddle', at: 0.8, len: 18 },
     ],
   },
+  {
+    id: 'saltflats', name: 'Salt Flats Speedway', desc: 'Two huge straights — drag car territory',
+    width: 16, verge: 5, road: 'saltroad', vergeTex: 'salt', ground: 'salt', barrier: 'cones', curbs: false, skirt: 'salt',
+    scenery: 'saltflats', sky: [0x2f7fe0, 0xe6f0f7], fog: 0xe6eef4, sun: { color: 0xfff6e6, intensity: 3.2, dir: [40, 120, 50] },
+    hemi: [0xdfefff, 0xd8d2c4, 1.1],
+    points: [[-40, -55], [40, -55], [105, -52], [130, -25], [130, 25], [105, 52], [40, 55], [-40, 55], [-105, 52], [-130, 25], [-130, -25], [-105, -52]],
+    features: [],
+  },
+  {
+    id: 'toystore', name: 'Toy Store Aisles', desc: 'Weave between shelves of toys',
+    width: 11, verge: 2.5, road: 'shopfloor', vergeTex: 'concrete', ground: 'shopfloor', barrier: 'bricks', curbs: true, skirt: 'concrete',
+    scenery: 'toystore', indoor: true, sky: [0xeef1f4, 0xeef1f4], fog: 0xe4e8ec, sun: { color: 0xffffff, intensity: 2.5, dir: [30, 120, 20] },
+    hemi: [0xffffff, 0x8a9098, 1.45],
+    points: [[-40, -50], [30, -52], [72, -36], [74, 0], [40, 10], [2, 6], [-30, 24], [0, 46], [45, 44], [76, 62], [50, 88], [-20, 88], [-70, 72], [-82, 22], [-72, -28]],
+    features: [{ type: 'kicker', at: 0.55, len: 6, h: 1.0 }],
+  },
+  {
+    id: 'autumn', name: 'Autumn Park', desc: 'Falling leaves, golden trees & a pond',
+    width: 12, verge: 3.5, road: 'asphalt', vergeTex: 'leaves', ground: 'leaves', barrier: 'hay', curbs: true, skirt: 'dirt',
+    scenery: 'autumn', weather: 'leaves', sky: [0x6a9fd8, 0xf6dcb4], fog: 0xf0dcc0, sun: { color: 0xffd9a8, intensity: 2.7, dir: [-70, 70, 40] },
+    hemi: [0xffe8c8, 0x6b5a30, 1.05],
+    points: [[-35, -52], [25, -56], [78, -36], [92, 6], [66, 34], [80, 68], [40, 86], [4, 64], [-24, 86], [-66, 74], [-90, 36], [-80, -14], [-62, -42]],
+    features: [{ type: 'whoops', at: 0.42, len: 16, amp: 0.22, period: 3.4 }],
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -440,8 +464,13 @@ export class Track {
       neon: { geo: new THREE.BoxGeometry(0.28, 0.5, 1.9), spacing: 2.0, colors: [0xff2bd6, 0x00e5ff, 0x7c4dff, 0x00ff9c], glow: true },
       barricade: { geo: new THREE.BoxGeometry(0.4, 0.95, 2.0), spacing: 2.05, colors: [0xff6d00, 0xffffff] },
       soap: { geo: new THREE.BoxGeometry(0.75, 0.5, 1.3), spacing: 1.4, colors: [0xf8bbd0, 0xb2ebf2, 0xfff59d, 0xc8e6c9, 0xd1c4e9] },
+      cones: { geo: new THREE.ConeGeometry(0.45, 1.1, 14), spacing: 2.4, colors: [0xff6d00, 0xff6d00, 0xffffff] },
     }[type];
-    const places = [...this._edgePlacements(-this.wall - 0.5, cfg.spacing), ...this._edgePlacements(this.wall + 0.5, cfg.spacing)];
+    // On the inside of tight corners the offset edge folds back across the road; drop any barrier
+    // that would end up inside the drivable corridor (the physics walls are already correct there).
+    const places = [...this._edgePlacements(-this.wall - 0.5, cfg.spacing), ...this._edgePlacements(this.wall + 0.5, cfg.spacing)]
+      .filter((p) => Math.abs(this.project(p.x, p.z, -1, p.y).lat) >= this.wall + 0.3);
+    this.barrierPlaces = places; // kept for tests
     // glowing barriers (neon) are unlit so they read as light sources at night
     const bMat = cfg.glow ? new THREE.MeshBasicMaterial({ toneMapped: false }) : new THREE.MeshStandardMaterial({ roughness: type === 'tires' ? 0.9 : 0.75 });
     const mesh = new THREE.InstancedMesh(cfg.geo, bMat, places.length);
@@ -686,7 +715,11 @@ export class Track {
     return mesh;
   }
 
-  _buildScenery(group, R) {
+  _buildScenery(parent, R) {
+    // all scenery lives in its own group (tests ray-cast against it and check it stays off the road)
+    const group = new THREE.Group();
+    parent.add(group);
+    this.sceneryGroup = group;
     const kind = this.def.scenery;
     const b = this.bounds();
     const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
@@ -722,7 +755,7 @@ export class Track {
     } else if (kind === 'desert') {
       const rocks = [], mounds = [], flags = [], poles = [];
       this._scatter(R, 80, 3, 50, (x, z) => rocks.push({ x, y: 0.2, z, s: 0.6 + R() * 2.4, rx: R() * 3, ry: R() * 3, color: new THREE.Color().setHSL(0.07, 0.3, 0.3 + R() * 0.15) }));
-      this._scatter(R, 30, 8, 60, (x, z) => mounds.push({ x, y: -0.5, z, sx: 6 + R() * 8, sy: 1.5 + R() * 2.5, sz: 6 + R() * 8, color: 0xc29a62 }));
+      this._scatter(R, 30, 16, 60, (x, z) => mounds.push({ x, y: -0.5, z, sx: 6 + R() * 8, sy: 1.5 + R() * 2.5, sz: 6 + R() * 8, color: 0xc29a62 }));
       this._scatter(R, 30, 1.5, 6, (x, z) => {
         poles.push({ x, y: 1.6, z });
         flags.push({ x: x + 0.45, y: 2.9, z, color: [0xff3d3d, 0xffd23f, 0x3d8bff][Math.floor(R() * 3)] });
@@ -779,7 +812,7 @@ export class Track {
       this._instanced(group, new THREE.ConeGeometry(0.35, 0.8, 10), std(0xff6d00), cones);
     } else if (kind === 'room') {
       // The track sits on the floor of a gigantic (to an RC car) living room.
-      const { z0 } = roomShell(this, group, { color: 0xe8dcc6 });
+      const { z0 } = roomShell(this, group, { color: 0xe8dcc6, extra: { z0: 46 } }); // room for the sofa behind the start straight
       // giant sofa along the back wall
       const sofa = new THREE.Group();
       const fabric = std(0x5b6f8a, { roughness: 1 });

@@ -32,7 +32,9 @@ export const normalizeCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z
 // Optional self-hosted broker: ?peerhost=host[:port] (defaults to the public PeerJS cloud)
 function peerOptions() {
   const o = { debug: 0 };
-  const h = new URLSearchParams(location.search).get('peerhost');
+  const q = new URLSearchParams(location.search);
+  if (q.get('ice') === 'local') o.config = { iceServers: [] }; // tests: same-machine peers, no STUN/TURN
+  const h = q.get('peerhost');
   if (h) { const [host, port] = h.split(':'); Object.assign(o, { host, port: +(port || 443), secure: (port || '443') === '443', path: '/' }); }
   return o;
 }

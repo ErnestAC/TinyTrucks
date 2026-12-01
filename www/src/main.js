@@ -48,6 +48,7 @@ function makeWeather() {
   const w = S.track?.def.weather, n = GFX[gfxMode].rain;
   if (w === 'storm') S.rain = new Rain(scene, n);
   else if (w === 'snow') S.rain = new Rain(scene, Math.round(n * 0.8), { fall: 4.5, len: 0.14, wind: { x: 1.2, z: 0.5 }, color: 0xffffff, opacity: 0.9, sway: 1.5 });
+  else if (w === 'leaves') S.rain = new Rain(scene, Math.round(n * 0.15), { fall: 2.2, len: 0.22, wind: { x: 2.5, z: 1 }, color: 0xe0801e, opacity: 0.95, sway: 3 });
 }
 
 /** Shadow-map size of the current track's sun for the current graphics mode. */
@@ -544,6 +545,7 @@ const DUST = {
   tiles: new THREE.Color(0.9, 0.9, 0.88), mud: new THREE.Color(0.33, 0.22, 0.13), splash: new THREE.Color(0.62, 0.6, 0.55),
   snowfield: new THREE.Color(0.96, 0.98, 1), snow: new THREE.Color(0.93, 0.96, 1), sandpack: new THREE.Color(0.78, 0.64, 0.42),
   gravel: new THREE.Color(0.62, 0.58, 0.52), bathmat: new THREE.Color(0.75, 0.88, 0.95),
+  salt: new THREE.Color(0.97, 0.96, 0.93), leaves: new THREE.Color(0.8, 0.45, 0.15),
 };
 function surfaceColor(c) {
   const def = S.track.def;
@@ -555,9 +557,9 @@ function surfaceColor(c) {
   if (c.surface === 'sandpack') return DUST.sandpack;
   return null;
 }
-const SKID = { asphalt: 0x111111, linoleum: 0x2a2a2a, carpet: 0x172238, sandrug: 0x6b5232, foam: 0x1d4a22, dirt: 0x2a1a0c, mud: 0x1a0f06, puddle: 0x1a0f06, garagefloor: 0x1a1a1a, snow: 0x8fa2b6, sandpack: 0x6b4f2a, bathtiles: 0x8aa0a8 };
+const SKID = { asphalt: 0x111111, linoleum: 0x2a2a2a, carpet: 0x172238, sandrug: 0x6b5232, foam: 0x1d4a22, dirt: 0x2a1a0c, mud: 0x1a0f06, puddle: 0x1a0f06, garagefloor: 0x1a1a1a, snow: 0x8fa2b6, sandpack: 0x6b4f2a, bathtiles: 0x8aa0a8, saltroad: 0x7c766a, shopfloor: 0x3a3f44 };
 function skidColor(c) {
-  if (c.surface === 'verge') return { grass: 0x2c4418, sand: 0x7a5a32, soil: 0x1a120a, savanna: 0x6a4a14, playmat: 0x333333, snowfield: 0xa3b4c6, concrete: 0x333333, gravel: 0x4a453e, bathmat: 0x4f7f99 }[S.track.def.vergeTex] ?? 0x222222;
+  if (c.surface === 'verge') return { grass: 0x2c4418, sand: 0x7a5a32, soil: 0x1a120a, savanna: 0x6a4a14, playmat: 0x333333, snowfield: 0xa3b4c6, concrete: 0x333333, gravel: 0x4a453e, bathmat: 0x4f7f99, salt: 0xa8a294, leaves: 0x3d3416 }[S.track.def.vergeTex] ?? 0x222222;
   return SKID[c.surface] ?? 0x151515;
 }
 /** Dark tyre streaks under the rear wheels while sliding, handbraking or braking hard. */
@@ -828,7 +830,7 @@ function trackThumb(def) {
   const c = document.createElement('canvas');
   c.width = 300; c.height = 180;
   const g = c.getContext('2d');
-  const bgs = { grass: '#3f7a2c', sand: '#b89260', concrete: '#555a62', wood: '#9a6a3c', playmat: '#3d8ee0', soil: '#3a2a1c', tiles: '#8a8a86', snowfield: '#dfe7f0', gravel: '#8a8378', bathtiles: '#cfe3ea' };
+  const bgs = { grass: '#3f7a2c', sand: '#b89260', concrete: '#555a62', wood: '#9a6a3c', playmat: '#3d8ee0', soil: '#3a2a1c', tiles: '#8a8a86', snowfield: '#dfe7f0', gravel: '#8a8378', bathtiles: '#cfe3ea', salt: '#efece4', shopfloor: '#9aa1a8', leaves: '#8a6a2a' };
   g.fillStyle = bgs[def.ground] || '#333';
   g.fillRect(0, 0, 300, 180);
   const b = tr.bounds();
@@ -846,7 +848,7 @@ function trackThumb(def) {
     }
     g.stroke();
   };
-  const roadCol = { asphalt: '#2d2f33', dirt: '#6b4a2a', carpet: '#3c5a86', sandrug: '#d9c29a', foam: '#3f9a4a', mud: '#6b4a30', linoleum: '#e6e3da', garagefloor: '#8b939e', snow: '#9fb3c8', sandpack: '#a8814a', bathtiles: '#f2f7f9' }[def.road] || '#444';
+  const roadCol = { asphalt: '#2d2f33', dirt: '#6b4a2a', carpet: '#3c5a86', sandrug: '#d9c29a', foam: '#3f9a4a', mud: '#6b4a30', linoleum: '#e6e3da', garagefloor: '#8b939e', snow: '#9fb3c8', sandpack: '#a8814a', bathtiles: '#f2f7f9', saltroad: '#b9b4a8', shopfloor: '#6f767d' }[def.road] || '#444';
   draw('#000', def.width * sc + 6);
   draw(roadCol, def.width * sc);
   draw('#000', def.width * sc + 6, (k) => tr.h[k] > 2.5);
@@ -854,30 +856,26 @@ function trackThumb(def) {
   return c;
 }
 
-let carCards = [], trackCards = [];
-let menuThumbs = [];
+let menuThumbs = [], trackThumbs = [];
 function buildMenu() {
-  const thumbs = (menuThumbs = makeThumbs());
-  const cl = $('car-list');
-  carCards = VEHICLES.map((v, i) => {
-    const d = document.createElement('div');
-    d.className = 'card';
-    d.appendChild(thumbs[i]);
-    d.insertAdjacentHTML('beforeend', `<div class="name">${v.name}</div><div class="sub">${v.kind}</div>`);
-    d.onclick = () => { sound.init(); selectCar(i); S.menuRow = 0; refreshMenu(); };
-    cl.appendChild(d);
-    return d;
-  });
-  const tl = $('track-list');
-  trackCards = TRACKS.map((t, i) => {
-    const d = document.createElement('div');
-    d.className = 'card';
-    d.appendChild(trackThumb(t));
-    d.insertAdjacentHTML('beforeend', `<div class="name">${t.name}</div><div class="sub">${t.desc}</div>`);
-    d.onclick = () => { sound.init(); selectTrack(i); S.menuRow = 1; refreshMenu(); };
-    tl.appendChild(d);
-    return d;
-  });
+  menuThumbs = makeThumbs();
+  trackThumbs = TRACKS.map((t) => trackThumb(t));
+  const pick = (id, fn) => { $(id).onclick = () => { sound.init(); fn(); refreshMenu(); }; };
+  pick('car-prev', () => { selectCar(S.carIdx - 1); S.menuRow = 0; });
+  pick('car-next', () => { selectCar(S.carIdx + 1); S.menuRow = 0; });
+  pick('track-prev', () => { selectTrack(S.trackIdx - 1); S.menuRow = 1; });
+  pick('track-next', () => { selectTrack(S.trackIdx + 1); S.menuRow = 1; });
+  // swipe the preview left/right on touch screens
+  for (const [view, sel, get] of [['car-view', selectCar, () => S.carIdx], ['track-view', selectTrack, () => S.trackIdx]]) {
+    let x0 = null;
+    $(view).addEventListener('pointerdown', (e) => { x0 = e.clientX; });
+    $(view).addEventListener('pointerup', (e) => {
+      if (x0 == null) return;
+      const dx = e.clientX - x0;
+      x0 = null;
+      if (Math.abs(dx) > 30) { sound.init(); sel(get() + (dx < 0 ? 1 : -1)); refreshMenu(); }
+    });
+  }
   $('btn-start').onclick = () => startRace();
   $('btn-mp').onclick = () => openMultiplayer();
   for (const id of ['opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx']) $(id).addEventListener('change', (e) => e.target.blur());
@@ -885,6 +883,12 @@ function buildMenu() {
   $('opt-gfx').addEventListener('change', (e) => setGraphics(e.target.value));
   for (const b of document.querySelectorAll('[data-action]')) b.onclick = () => doAction(b.dataset.action);
   S.menuRow = 0;
+}
+
+function drawThumb(id, src) {
+  const c = $(id), g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  if (src) g.drawImage(src, 0, 0, c.width, c.height);
 }
 
 function selectCar(i) {
@@ -898,16 +902,24 @@ function selectTrack(i) {
 
 const MENU_ROWS = ['car', 'track', 'opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx', 'btn-start', 'btn-mp'];
 function refreshMenu() {
-  carCards.forEach((c, i) => c.classList.toggle('selected', i === S.carIdx));
-  trackCards.forEach((c, i) => c.classList.toggle('selected', i === S.trackIdx));
+  const v = VEHICLES[S.carIdx], t = TRACKS[S.trackIdx];
+  drawThumb('car-thumb', menuThumbs[S.carIdx]);
+  drawThumb('track-thumb', trackThumbs[S.trackIdx]);
+  $('car-name').textContent = v.name;
+  $('car-kind').textContent = v.kind;
+  $('car-count').textContent = `${S.carIdx + 1} / ${VEHICLES.length}`;
+  $('track-name').textContent = t.name;
+  $('track-desc').textContent = t.desc;
+  $('track-count').textContent = `${S.trackIdx + 1} / ${TRACKS.length}`;
+  const best = store.get(`best.${t.id}.${v.id}`, null);
+  $('track-best').textContent = best ? `Your best lap here: ${fmt(best)}` : '';
   document.querySelectorAll('#menu .focused').forEach((e) => e.classList.remove('focused'));
   const row = MENU_ROWS[S.menuRow];
-  const el = row === 'car' ? carCards[S.carIdx] : row === 'track' ? trackCards[S.trackIdx] : $(row);
+  const el = row === 'car' ? $('car-picker') : row === 'track' ? $('track-picker') : $(row);
   if (el && (input.lastDevice === 'keyboard' || input.lastDevice === 'gamepad')) el.classList.add('focused');
-  if (el && input.lastDevice === 'gamepad') el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  const stats = vehicleStats(VEHICLES[S.carIdx]);
-  $('car-stats').innerHTML = Object.entries(stats).map(([k, v]) =>
-    `<div class="stat">${k}<div class="bar"><i style="width:${Math.round(clamp(v, 0.05, 1) * 100)}%"></i></div></div>`).join('');
+  const stats = vehicleStats(v);
+  $('car-stats').innerHTML = Object.entries(stats).map(([k, x]) =>
+    `<div class="stat">${k}<div class="bar"><i style="width:${Math.round(clamp(x, 0.05, 1) * 100)}%"></i></div></div>`).join('');
 }
 
 function menuEvent(ev) {
