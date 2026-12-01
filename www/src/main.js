@@ -678,16 +678,50 @@ function updateWeather(dt) {
 // Camera
 // ---------------------------------------------------------------------------
 const tmpV = new THREE.Vector3();
-/** How far the model reaches ahead of the car's centre (measured once per car, at rest). */
-function noseOf(car) {
-  if (car.noseZ != null) return car.noseZ;
+/** The car model's bounding box in its own frame (measured once per car, at rest). */
+function boxOf(car) {
+  if (car.localBox) return car.localBox;
   const root = car.model.root, pos = root.position.clone(), rot = root.rotation.clone();
   root.position.set(0, 0, 0); root.rotation.set(0, 0, 0);
   root.updateMatrixWorld(true);
-  car.noseZ = new THREE.Box3().setFromObject(root).max.z;
+  car.localBox = new THREE.Box3().setFromObject(root);
   root.position.copy(pos); root.rotation.copy(rot);
   root.updateMatrixWorld(true);
-  return car.noseZ;
+  return car.localBox;
+}
+/** How far the model reaches ahead of the car's centre. */
+const noseOf = (car) => boxOf(car).max.z;
+/** Is world point (x, y, z) inside car's model box, grown by `pad`? */
+function insideCar(car, x, y, z, pad) {
+  const b = boxOf(car), dx = x - car.pos.x, dz = z - car.pos.z, s = Math.sin(car.yaw), c = Math.cos(car.yaw);
+  const lz = dx * s + dz * c, lx = dx * c - dz * s, ly = y - car.pos.y;
+  return lx > b.min.x - pad && lx < b.max.x + pad && lz > b.min.z - pad && lz < b.max.z + pad && ly > b.min.y - pad && ly < b.max.y + pad;
+}
+/**
+ * Keep the camera out of other cars: chase cameras pull in towards the player when a car is in
+ * the way; if the camera still ends up inside one (bumper cam in a crash), that car is hidden.
+ */
+function cameraClearOfCars(p, lookFrom, chase) {
+  const others = S.cars.filter((c) => c !== p && c.model.root.parent && c.model.root.visible);
+  if (!others.length) return;
+  if (chase) {
+    const ax = lookFrom.x, ay = lookFrom.y, az = lookFrom.z, bx = camera.position.x, by = camera.position.y, bz = camera.position.z;
+    // first blocked point along the line from the player to the camera (as a fraction), or 1
+    const clear = (lift) => {
+      for (let k = 1; k <= 12; k++) {
+        const t = k / 12, x = ax + (bx - ax) * t, y = ay + (by + lift - ay) * t, z = az + (bz - az) * t;
+        if (others.some((c) => insideCar(c, x, y, z, 0.35))) return (k - 1) / 12;
+      }
+      return 1;
+    };
+    if (clear(0) < 1) {
+      // rise over the car in the way; only if that is blocked too, pull in towards the player
+      const lift = [0.8, 1.6, 2.4].find((l) => clear(l) === 1);
+      if (lift != null) camera.position.y = by + lift;
+      else { const t = Math.max(0.25, clear(2.4)); camera.position.set(ax + (bx - ax) * t, ay + (by + 2.4 - ay) * t, az + (bz - az) * t); }
+    }
+  }
+  for (const c of others) if (insideCar(c, camera.position.x, camera.position.y, camera.position.z, 0.35)) { c.model.root.visible = false; S.camHidden.push(c); }
 }
 const lookV = new THREE.Vector3();
 function updateCamera(dt) {
@@ -695,6 +729,9 @@ function updateCamera(dt) {
   if (!p) return;
   let fov = 65;
   camera.up.set(0, 1, 0);
+  // cars hidden last frame because the camera was inside them come back
+  for (const c of S.camHidden || []) c.model.root.visible = true;
+  S.camHidden = [];
   if (S.mode === 'menu' || S.mode === 'mp') {
     S.orbit += dt * 0.25;
     const r = p.spec.body === 'monster' ? 7.5 : p.spec.top ? 6.5 : 6;
@@ -725,6 +762,7 @@ function updateCamera(dt) {
       tmpV.y = Math.max(tmpV.y, pr.h + 1.2);
       camera.position.lerp(tmpV, 1 - Math.exp(-dt * 10));
       lookV.set(p.pos.x + fx * 2.5, p.pos.y + 0.8 * big, p.pos.z + fz * 2.5);
+      cameraClearOfCars(p, tmpV.set(p.pos.x, p.pos.y + 0.8 * big, p.pos.z), true);
       camera.lookAt(lookV);
       fov = 64 + Math.min(14, p.speed * 0.35);
     } else if (mode === 2) {
@@ -732,6 +770,7 @@ function updateCamera(dt) {
       const h = p.spec.ride + 0.55 * big + (p.spec.body === 'monster' ? 0.5 : 0);
       const ahead = noseOf(p) + 0.08;
       camera.position.set(p.pos.x + fx * ahead, p.pos.y + h, p.pos.z + fz * ahead);
+      cameraClearOfCars(p, null, false);
       camera.lookAt(p.pos.x + fx * (ahead + 11), p.pos.y + h - 0.4, p.pos.z + fz * (ahead + 11));
       fov = 72 + Math.min(12, p.speed * 0.3);
     } else {

@@ -13,59 +13,59 @@ import { PartList, makeWheel, decalMaterial } from './vehicles.js';
 export const CRAWLERS = [
   {
     id: 'ridge', name: 'Ridge Runner', kind: 'Scale Trail Truck', body: 'pickup',
-    color: 0x2e7d32, accent: 0xffb300, rim: 0x2b2b2b, knobby: true,
+    color: 0x2e7d32, accent: 0xffb300, rim: 0x2b2b2b, rimStyle: 'beadlock', knobby: true,
     wheelR: 0.46, wheelW: 0.3, wheelbase: 1.8, track: 1.3, droop: 0.2, bump: 0.15,
     comY: 0.62, mass: 1.15, maxSpeed: 5.5, motor: 1.25, grip: 1.0, steer: 0.55, rearSteer: 0,
     hullW: 1.0, hullL: 2.6, belly: 0.3, top: 1.62,
   },
   {
     id: 'spider', name: 'Spider', kind: 'Comp Crawler · 4WS', body: 'comp',
-    color: 0xd81b60, accent: 0x00e5ff, rim: 0xe0e0e0, knobby: true,
+    color: 0xe53935, accent: 0xffffff, rim: 0xe0e0e0, rimStyle: 'five', knobby: true,
     wheelR: 0.52, wheelW: 0.34, wheelbase: 1.5, track: 1.34, droop: 0.26, bump: 0.14,
     comY: 0.48, mass: 0.95, maxSpeed: 4.6, motor: 1.45, grip: 1.12, steer: 0.6, rearSteer: 0.8,
-    hullW: 0.5, hullL: 1.6, belly: 0.36, top: 0.98,
+    hullW: 0.5, hullL: 2.0, belly: 0.36, top: 1.08,
   },
   {
     id: 'pebble', name: 'Pebble', kind: 'Mini Crawler', body: 'mini',
-    color: 0xffca28, accent: 0x3949ab, rim: 0xfafafa, knobby: true,
+    color: 0xffca28, accent: 0x3949ab, rim: 0xfafafa, rimStyle: 'steelie', knobby: true,
     wheelR: 0.34, wheelW: 0.24, wheelbase: 1.15, track: 0.98, droop: 0.16, bump: 0.11,
     comY: 0.42, mass: 0.6, maxSpeed: 4.4, motor: 1.3, grip: 1.05, steer: 0.6, rearSteer: 0,
     hullW: 0.78, hullL: 1.9, belly: 0.22, top: 1.28,
   },
   {
     id: 'mule', name: 'Mule', kind: 'Portal-Axle Hauler', body: 'portal',
-    color: 0xef6c00, accent: 0x263238, rim: 0x9e9e9e, knobby: true,
+    color: 0xef6c00, accent: 0x263238, rim: 0x9e9e9e, rimStyle: 'steelie', knobby: true,
     wheelR: 0.5, wheelW: 0.32, wheelbase: 1.95, track: 1.38, droop: 0.22, bump: 0.16,
     comY: 0.82, mass: 1.4, maxSpeed: 6, motor: 1.15, grip: 1.0, steer: 0.5, rearSteer: 0,
     hullW: 1.1, hullL: 2.8, belly: 0.48, top: 1.95,
   },
   {
     id: 'willow', name: 'Willow', kind: 'Classic Open 4x4', body: 'jeep',
-    color: 0x7cb342, accent: 0xf5f5f5, rim: 0xeeeeee, knobby: true,
+    color: 0x7cb342, accent: 0xf5f5f5, rim: 0xeeeeee, rimStyle: 'steelie', knobby: true,
     wheelR: 0.44, wheelW: 0.3, wheelbase: 1.6, track: 1.24, droop: 0.2, bump: 0.14,
     comY: 0.6, mass: 1.0, maxSpeed: 5.2, motor: 1.25, grip: 1.02, steer: 0.58, rearSteer: 0,
     hullW: 0.95, hullL: 2.4, belly: 0.3, top: 1.62,
   },
   {
     id: 'overlander', name: 'Overlander', kind: 'Lifted Camper Van', body: 'van',
-    color: 0xeceff1, accent: 0x00897b, rim: 0x424242, knobby: true,
+    color: 0xeceff1, accent: 0x00897b, rim: 0x424242, rimStyle: 'beadlock', knobby: true,
     wheelR: 0.48, wheelW: 0.32, wheelbase: 1.9, track: 1.34, droop: 0.2, bump: 0.15,
     comY: 0.86, mass: 1.35, maxSpeed: 5.8, motor: 1.15, grip: 1.0, steer: 0.5, rearSteer: 0,
     hullW: 1.1, hullL: 2.9, belly: 0.34, top: 2.3,
   },
   {
     id: 'bigfoot', name: 'Bigfoot Jr', kind: 'Mega-Tyre Crawler · 4WS', body: 'mega',
-    color: 0x1565c0, accent: 0xffeb3b, rim: 0xb0bec5, knobby: true,
+    color: 0x1565c0, accent: 0xffeb3b, rim: 0xb0bec5, rimStyle: 'beadlock', knobby: true,
     wheelR: 0.64, wheelW: 0.46, wheelbase: 1.9, track: 1.66, droop: 0.26, bump: 0.18,
     comY: 0.92, mass: 1.6, maxSpeed: 5.4, motor: 1.3, grip: 1.05, steer: 0.5, rearSteer: 0.5,
     hullW: 0.9, hullL: 3.0, belly: 0.5, top: 2.1,
   },
   {
     id: 'scout', name: 'Dune Scout', kind: 'Long-Travel Buggy', body: 'scout',
-    color: 0xff7043, accent: 0x263238, rim: 0x212121, knobby: true,
+    color: 0xff7043, accent: 0x263238, rim: 0x212121, rimStyle: 'dish', knobby: true,
     wheelR: 0.5, wheelW: 0.34, wheelbase: 1.7, track: 1.44, droop: 0.3, bump: 0.2,
     comY: 0.55, mass: 0.9, maxSpeed: 6.4, motor: 1.2, grip: 1.0, steer: 0.6, rearSteer: 0,
-    hullW: 0.6, hullL: 2.2, belly: 0.38, top: 1.6,
+    hullW: 0.96, hullL: 3.0, belly: 0.38, top: 1.85,
   },
 ];
 
@@ -161,6 +161,51 @@ export function buildCrawler(spec, opts = {}) {
     return hw + bevel;
   };
   const both = (fn) => { fn(1); fn(-1); };
+  // Glass you can see through, laid on a slope from p1 to p2 ([z, y]); its outside is to the left
+  // walking from p1 to p2, `off` lifts it off the surface.
+  const tint = 0xa9d2ee;
+  const pane = ([z1, y1], [z2, y2], width, off = 0.004, frac = 0.96) => {
+    const dz = z2 - z1, dy = y2 - y1, L = Math.hypot(dz, dy), nz = -dy / L, ny = dz / L;
+    B.box('clear', tint, width, L * frac, 0.01, 0, (y1 + y2) / 2 + ny * off, (z1 + z2) / 2 + nz * off, Math.atan2(dz, dy));
+  };
+  const sideGlass = (pts, x) => {
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y))), { depth: 0.008, bevelEnabled: false });
+    g.rotateY(-Math.PI / 2); g.translate(0.004, 0, 0);
+    B.add('clear', g, tint, [x, 0, 0]);
+  };
+  /**
+   * A see-through cab on top of the body at the belt line: roof on A/B/C pillars, clear glass all
+   * round, and an interior (floor, seats, dash, steering wheel) that shows through it.
+   * z0 / z1: back and front of the cab at the belt; zr0 / zr1: back and front of the roof.
+   */
+  const greenhouse = ({ z0, zr0, zr1, z1, belt, roof, w, pillars = [], color = main, seats = 2 }) => {
+    const hx = w / 2 - 0.025;
+    B.box('paint', color, w, 0.05, zr1 - zr0 + 0.05, 0, roof, (zr0 + zr1) / 2);            // roof
+    both((sx) => {
+      B.beam('paint', color, new V3(sx * hx, belt, z1), new V3(sx * hx, roof, zr1), 0.028, 8);   // A pillar
+      B.beam('paint', color, new V3(sx * hx, belt, z0), new V3(sx * hx, roof, zr0), 0.032, 8);   // C pillar
+      for (const z of pillars) B.beam('paint', color, new V3(sx * hx, belt, z), new V3(sx * hx, roof, z), 0.024, 8);
+      B.beam('paint', color, new V3(sx * hx, belt, z0), new V3(sx * hx, belt, z1), 0.02, 6);     // window sill
+      sideGlass([[z0, belt], [zr0, roof - 0.02], [zr1, roof - 0.02], [z1, belt]], sx * (hx + 0.012));
+    });
+    pane([z1, belt], [zr1, roof - 0.02], w - 0.06);                                          // windscreen
+    pane([z0, belt], [zr0, roof - 0.02], w - 0.06, -0.004);                                  // rear window
+    // interior
+    const mid = (z0 + z1) / 2;
+    B.box('matte', 0x2a2a2a, w - 0.06, 0.012, z1 - z0 - 0.06, 0, belt + 0.006, mid);
+    const sz = Math.min(0.24, (z1 - z0) * 0.3), sy = belt + 0.012, sw = (w - 0.12) / 2 - 0.02;
+    const xs = seats === 1 ? [0] : [w / 4 - 0.02, -(w / 4 - 0.02)];
+    const bh = Math.min(0.26, (roof - belt) * 0.6);
+    for (const x of xs) {
+      const ww = seats === 1 ? sw * 1.2 : sw;
+      B.box('matte', 0x3a3d42, ww, 0.07, sz, x, sy + 0.035, mid - 0.02);
+      B.box('matte', 0x3a3d42, ww, bh, 0.06, x, sy + bh / 2, mid - 0.02 - sz / 2);
+    }
+    B.box('matte', 0x222222, w - 0.08, 0.06, 0.08, 0, belt + 0.03, z1 - 0.07);             // dash
+    const xw = xs[0], zw = z1 - 0.16, yw = belt + Math.min(0.16, (roof - belt) * 0.4);
+    B.beam('matte', 0x222222, new V3(xw, belt + 0.05, z1 - 0.08), new V3(xw, yw, zw), 0.01, 6);
+    B.add('matte', new THREE.TorusGeometry(0.055, 0.01, 6, 16), 0x222222, [xw, yw, zw], [0.6, 0, 0]);
+  };
   const lamp = (x, y, z, r, dir = 1) => {                 // round lamp with a chrome bezel, facing +z (dir 1) or -z
     B.cyl('metal', chrome, r * 1.28, 0.03, x, y, z, 'z', 18);
     B.cyl('light', lightW, r, 0.032, x, y, z + dir * 0.006, 'z', 18);
@@ -218,11 +263,9 @@ export function buildCrawler(spec, opts = {}) {
     B.box('matte', 0x2a2a2a, width - 0.04, 0.02, cab0 - 0.08 + len - 0.05, 0, bedFloor + 0.012, (cab0 - 0.04 - len + 0.05) / 2);
     B.add('rubber', new THREE.TorusGeometry(R * 0.55, R * 0.22, 8, 18), 0x1c1c1c, [0, bedFloor + R * 0.25, (cab0 - len) / 2 - 0.05], [Math.PI / 2, 0, 0]);
     both((s) => B.box('paint', 0xc62828, 0.1, 0.22, 0.16, s * (width / 2 - 0.1), bedFloor + 0.12, cab0 - 0.16));
-    // cab: slightly narrower than the body, glass all round, roof
+    // cab: slightly narrower than the body, see-through, with seats inside
     const cw = width - 0.08;
-    B.extrude('paint', main, [[cab0, belt], [cab0, roof - 0.03], [cab0 + 0.04, roof], [ws0 - 0.03, roof], [cab1, belt + 0.02]], cw, 0.045);
-    B.extrude('glass', 0x24406e, [[cab0 + 0.05, belt + 0.06], [cab0 + 0.05, roof - 0.07], [ws0 - 0.06, roof - 0.07], [cab1 - 0.06, belt + 0.06]], cw + 0.02, 0.01);
-    both((s) => B.box('paint', main, 0.03, roof - belt - 0.08, 0.06, s * (cw / 2 + 0.03), (roof + belt) / 2, (cab0 + ws0) / 2 + 0.06)); // B-pillar
+    greenhouse({ z0: cab0, zr0: cab0 + 0.06, zr1: ws0, z1: cab1, belt: belt + 0.02, roof, w: cw, pillars: [(cab0 + ws0) / 2 + 0.06] });
     // front: grille, lamps, bumper; rear: tail lamps, bumper
     grille(width * 0.5, (hoodY - yb) * 0.55, yb + (hoodY - yb) * 0.45, len + 0.055);
     both((s) => lamp(s * width * 0.36, yb + (hoodY - yb) * 0.5, len + 0.055, 0.06));
@@ -255,9 +298,8 @@ export function buildCrawler(spec, opts = {}) {
       ladder();
       const yb = 0.74, belt = 0.97;
       const hw = shell([[-0.98, yb], [-1.0, belt - 0.04], [-0.97, belt], [0.5, belt + 0.01], [0.9, 0.94], [1.0, 0.86], [1.0, yb]], 0.8, { bevel: 0.08, flare: 0.045 });
-      B.extrude('paint', main, [[-0.94, belt - 0.02], [-0.9, 1.22], [-0.84, 1.26], [0.12, 1.27], [0.5, belt]], 0.72, 0.07);
-      B.extrude('glass', 0x24406e, [[-0.86, belt + 0.03], [-0.83, 1.19], [0.12, 1.21], [0.44, belt + 0.02]], 0.74, 0.01);
-      B.box('paint', acc, 0.6, 0.02, 0.6, 0, 1.31, -0.36);                                // roof stripe
+      greenhouse({ z0: -0.9, zr0: -0.84, zr1: 0.12, z1: 0.5, belt, roof: 1.26, w: 0.72, pillars: [-0.2] });
+      B.box('paint', acc, 0.6, 0.012, 0.6, 0, 1.291, -0.36);                               // roof stripe
       both((s) => lamp(s * 0.25, 0.86, 1.085, 0.075));
       grille(0.26, 0.09, 0.82, 1.085, 5);
       both((s) => B.box('light', lightR, 0.06, 0.1, 0.03, s * 0.32, 0.9, -1.085));
@@ -290,7 +332,7 @@ export function buildCrawler(spec, opts = {}) {
       // windscreen
       B.box('paint', main, W, 0.04, 0.05, 0, 1.64, 0.3);
       both((s) => B.box('paint', main, 0.04, 0.34, 0.05, s * (W / 2 - 0.02), 1.47, 0.3));
-      B.box('glass', 0x24406e, W - 0.08, 0.3, 0.02, 0, 1.47, 0.3);
+      B.box('clear', tint, W - 0.08, 0.3, 0.012, 0, 1.47, 0.3);
       // roll bar
       const bar = (a, b) => B.beam('paint', acc, new V3(...a), new V3(...b), 0.03, 8);
       both((s) => { bar([s * 0.42, top, -0.42], [s * 0.42, 1.66, -0.46]); bar([s * 0.42, 1.66, -0.46], [s * 0.42, top, -1.0]); });
@@ -313,13 +355,10 @@ export function buildCrawler(spec, opts = {}) {
       // one-box camper: rounded nose, windows down the side, sliding door, roof tent, ladder
       ladder();
       const yb = 1.06, roof = 2.04, W = 1.08;
-      const hw = shell([[-1.46, yb], [-1.46, roof - 0.06], [-1.4, roof], [0.78, roof], [1.24, 1.66], [1.46, 1.5], [1.46, yb]], W, { bevel: 0.07 });
-      B.extrude('glass', 0x24406e, [[0.62, 1.62], [0.62, 1.94], [0.8, 1.94], [1.22, 1.64]], W + 0.16, 0.01);
-      both((s) => {
-        B.box('glass', 0x24406e, 0.01, 0.3, 1.05, s * (hw + 0.002), 1.76, -0.62);          // side windows
-        B.box('paint', main, 0.012, 0.32, 0.05, s * (hw + 0.004), 1.76, -0.1);
-      });
-      B.box('glass', 0x24406e, W - 0.24, 0.3, 0.01, 0, 1.76, -1.535);                   // rear window
+      const belt = 1.56;
+      const hw = shell([[-1.46, yb], [-1.46, belt], [1.22, belt + 0.06], [1.46, 1.5], [1.46, yb]], W, { bevel: 0.07 });
+      greenhouse({ z0: -1.44, zr0: -1.4, zr1: 0.8, z1: 1.22, belt, roof, w: W + 0.1, pillars: [0.62, -0.12, -0.92] });
+      B.box('matte', 0x5d4037, W - 0.1, 0.18, 0.8, 0, belt + 0.09, -1.0);                // bunk in the back
       B.box('paint', acc, W + 0.15, 0.14, 2.3, 0, 1.36, -0.2);                           // two-tone band
       seam(hw + 0.002, yb + 0.06, 1.96, 0.62); seam(hw + 0.002, yb + 0.06, 1.96, -0.12); seam(hw + 0.002, yb + 0.06, 1.96, -0.92);
       handle(hw + 0.006, 1.5, 0.5); handle(hw + 0.006, 1.5, -0.2);
@@ -344,9 +383,9 @@ export function buildCrawler(spec, opts = {}) {
       // cab-forward expedition truck: flat-front cab over the front axle, subframe, tarp body
       ladder();
       const yb = 1.18, roof = 1.96, W = 1.12;
-      const hw = shell([[0.24, yb], [0.24, roof], [1.16, roof], [1.36, 1.8], [1.42, 1.55], [1.42, yb]], W, { onlyFront: true });
-      B.extrude('glass', 0x24406e, [[0.62, 1.52], [0.62, 1.88], [1.14, 1.88], [1.32, 1.74], [1.37, 1.52]], W + 0.12, 0.01);
-      both((s) => B.box('paint', main, 0.012, 0.36, 0.05, s * (hw + 0.004), 1.7, 0.6));
+      const belt = 1.5;
+      const hw = shell([[0.24, yb], [0.24, belt], [1.36, belt], [1.42, 1.44], [1.42, yb]], W, { onlyFront: true });
+      greenhouse({ z0: 0.24, zr0: 0.26, zr1: 1.2, z1: 1.36, belt, roof, w: W + 0.06, pillars: [0.6] });
       seam(hw + 0.002, yb + 0.06, 1.88, 0.58); handle(hw + 0.006, 1.46, 0.7);
       grille(0.7, 0.2, 1.32, 1.475, 8);
       both((s) => lamp(s * 0.43, 1.32, 1.475, 0.06));
@@ -369,58 +408,75 @@ export function buildCrawler(spec, opts = {}) {
       break;
     }
     case 'comp': {
-      // comp crawler: tube chassis with node joints, aluminium plates, low electronics, lexan wedge
-      const tube = (a, b, c = acc) => B.beam('paint', c, new V3(...a), new V3(...b), 0.03, 8);
-      const node = (p) => B.add('paint', new THREE.SphereGeometry(0.038, 8, 6), acc, p);
-      const y0 = spec.belly + 0.05, y1 = 0.86, X = 0.15;
-      const pts = [];
+      // comp crawler: a low tube chassis under a narrow lexan body (nose, cab with tinted windows,
+      // sloping tail), with a dark roll cage over the cab. The body stays inside the tyres' sweep.
+      const y0 = spec.belly + 0.05, HW = 0.2;
+      const tube = (a, b, c = 0x2b2d31, r = 0.024) => B.beam('matte', c, new V3(...a), new V3(...b), r, 8);
+      both((s) => tube([s * 0.13, y0, 0.55], [s * 0.13, y0, -0.55]));                  // lower rails
+      for (const z of [0.55, -0.55]) tube([-0.13, y0, z], [0.13, y0, z]);
+      B.box('metal', 0xb8bec4, 0.3, 0.025, 1.12, 0, spec.belly + 0.012, 0);             // flat skid
+      for (const z of [0.58, -0.58]) B.box('metal', 0xb8bec4, 0.3, 0.2, 0.02, 0, y0 + 0.08, z); // bumper plates
+      B.box('matte', 0x2b2d31, 0.22, 0.11, 0.34, 0, spec.belly + 0.1, -0.15);          // battery, low and back
+      B.cyl('metal', 0xb0b8c0, 0.065, 0.2, 0, spec.belly + 0.14, 0.24, 'z', 12);       // motor + transmission
+      B.box('metal', 0x7a8087, 0.14, 0.16, 0.15, 0, spec.belly + 0.14, 0.06);
+      // body: nose wedge -> windscreen -> roof -> sloping tail
+      const yb = y0 + 0.02;
+      B.extrude('paint', main, [[-0.92, yb], [-0.92, 0.7], [-0.55, 0.8], [-0.52, 0.82], [0.4, 0.84], [0.42, 0.86], [0.96, 0.62], [1.0, 0.55], [1.0, yb]], HW * 2, 0.05);
+      greenhouse({ z0: -0.5, zr0: -0.36, zr1: 0.2, z1: 0.42, belt: 0.84, roof: 1.02, w: HW * 2 - 0.02, seats: 1 });
+      B.box('paint', 0xffffff, 0.12, 0.012, 0.56, 0, 1.03, -0.08);                       // roof stripe
+      B.stripe('paint', 0xffffff, 0.12, [0.42, 0.86], [0.96, 0.62], 0.052);               // bonnet stripe
       both((s) => {
-        const x = s * X;
-        tube([x, y0, 0.5], [x, y0, -0.5]);
-        tube([x, y0, 0.5], [x, y1, 0.28]); tube([x, y0, -0.5], [x, y1, -0.28]);
-        tube([x, y1, 0.28], [x, y1, -0.28]);
-        tube([x, y0, 0], [x, y1, 0.28]); tube([x, y0, 0], [x, y1, -0.28]);
-        for (const p of [[x, y0, 0.5], [x, y0, -0.5], [x, y1, 0.28], [x, y1, -0.28], [x, y0, 0]]) pts.push(p);
+        B.box('paint', 0xffffff, 0.006, 0.05, 1.5, s * (HW + 0.002), y0 + 0.2, 0.02);      // side stripe
+        lamp(s * 0.1, 0.6, 1.005, 0.035);
+        B.box('light', lightR, 0.04, 0.05, 0.02, s * 0.12, 0.68, -0.925);
       });
-      for (const [z, y] of [[0.5, y0], [-0.5, y0], [0.28, y1], [-0.28, y1]]) tube([-X, y, z], [X, y, z]);
-      pts.forEach(node);
-      B.box('metal', 0xb8bec4, 0.3, 0.025, 1.04, 0, spec.belly + 0.012, 0);               // flat skid
-      for (const z of [0.52, -0.52]) B.box('metal', 0xb8bec4, 0.34, 0.24, 0.02, 0, y0 + 0.1, z); // bumper plates
-      B.box('matte', 0x2b2d31, 0.24, 0.12, 0.36, 0, spec.belly + 0.1, -0.16);             // battery, low and back
-      B.box('paint', 0xffc107, 0.2, 0.02, 0.2, 0, spec.belly + 0.17, -0.16);              // battery label
-      B.cyl('metal', 0xb0b8c0, 0.07, 0.22, 0, spec.belly + 0.15, 0.24, 'z', 12);         // motor
-      B.cyl('paint', 0xd32f2f, 0.072, 0.05, 0, spec.belly + 0.15, 0.32, 'z', 12);
-      B.box('metal', 0x7a8087, 0.15, 0.17, 0.16, 0, spec.belly + 0.15, 0.05);             // transmission
-      B.box('matte', 0x111111, 0.2, 0.06, 0.18, 0, y1 + 0.04, 0);                         // receiver box
-      // lexan wedge between the tubes, with the number on its flanks
-      B.extrude('paint', main, [[-0.46, y0 + 0.06], [-0.4, y1 - 0.02], [0.24, y1 - 0.02], [0.46, y0 + 0.16], [0.46, y0 + 0.06]], 0.24, 0.02);
-      numberOn(4, 0.12, (y0 + y1) / 2, 0, 0.36, 0.14);
+      grille(0.12, 0.07, 0.5, 1.005, 4);
+      // roll cage over the cab
+      const cg = (a, b) => tube(a, b, 0x1d1f22, 0.02);
+      both((s) => {
+        cg([s * (HW + 0.02), y0 + 0.3, 0.3], [s * (HW + 0.02), 1.08, 0.18]);
+        cg([s * (HW + 0.02), 1.08, 0.18], [s * (HW + 0.02), 1.08, -0.36]);
+        cg([s * (HW + 0.02), 1.08, -0.36], [s * (HW + 0.02), y0 + 0.3, -0.62]);
+      });
+      cg([-(HW + 0.02), 1.08, 0.18], [HW + 0.02, 1.08, 0.18]);
+      cg([-(HW + 0.02), 1.08, -0.36], [HW + 0.02, 1.08, -0.36]);
+      numberOn(4, HW + 0.01, y0 + 0.36, -0.12, 0.3, 0.12, 0xffffff);
       break;
     }
     case 'scout': {
-      // long-travel buggy: tube cage, nose and engine covers, seat and wheel, roof
-      const tube = (a, b, c = acc) => B.beam('paint', c, new V3(...a), new V3(...b), 0.03, 8);
-      const y0 = spec.belly + 0.06, y1 = 1.45, X = 0.2;
+      // classic beach buggy: fibreglass tub with big rounded fenders, open cockpit, roll bar,
+      // spare tyre on the nose, lamps on stalks, exposed engine with twin exhausts at the back
+      ladder();
+      const yb = 1.0, top = 1.34, floor = 1.1, W = 0.96;
+      const hw = shell([[-1.52, yb], [-1.52, 1.28], [-1.36, top], [-1.0, top], [-0.98, floor], [0.38, floor], [0.42, top], [1.0, 1.3], [1.44, 1.16], [1.52, yb]], W, { bevel: 0.08, flare: 0.075, flareColor: main });
+      // cockpit tub walls with a scalloped door line
       both((s) => {
-        const x = s * X;
-        tube([x, y0, 0.6], [x, y0, -0.6]);
-        tube([x, y0, 0.6], [x * 1.15, y1, 0.15]); tube([x, y0, -0.6], [x * 1.15, y1, -0.42]);
-        tube([x * 1.15, y1, 0.15], [x * 1.15, y1, -0.42]);
-        tube([x, y0, 0], [x * 1.15, y1, 0.15]);
-        tube([x, y0 + 0.36, 0.42], [x, y0 + 0.36, -0.45]);                                // side bar
+        B.box('paint', main, 0.05, top - floor, 0.36, s * (W / 2 + 0.03), (top + floor) / 2, -0.8);
+        B.box('paint', main, 0.05, 0.1, 0.62, s * (W / 2 + 0.03), floor + 0.05, -0.3);
+        B.box('paint', main, 0.05, top - floor, 0.14, s * (W / 2 + 0.03), (top + floor) / 2, 0.33);
       });
-      for (const [z, y, k] of [[0.6, y0, 1], [-0.6, y0, 1], [0.15, y1, 1.15], [-0.42, y1, 1.15]]) tube([-X * k, y, z], [X * k, y, z]);
-      B.box('paint', main, 0.5, 0.03, 0.62, 0, y1 + 0.03, -0.13);                          // roof
-      B.extrude('paint', main, [[0.3, y0 + 0.04], [0.3, y0 + 0.4], [0.62, y0 + 0.3], [0.86, y0 + 0.1], [0.86, y0 + 0.04]], 0.38, 0.03);   // nose
-      B.extrude('paint', main, [[-0.86, y0 + 0.04], [-0.86, y0 + 0.36], [-0.4, y0 + 0.46], [-0.36, y0 + 0.04]], 0.38, 0.03);             // engine cover
-      for (const z of [-0.7, -0.6, -0.5]) B.box('matte', 0x111111, 0.3, 0.01, 0.04, 0, y0 + 0.43 - (z + 0.7) * 0.2, z);
-      B.box('metal', 0x9aa0a6, 0.38, 0.03, 1.1, 0, spec.belly + 0.015, 0);                // skid
-      B.box('matte', 0x222222, 0.3, 0.06, 0.3, 0, y0 + 0.16, -0.08);                       // seat
-      B.box('matte', 0x222222, 0.3, 0.4, 0.06, 0, y0 + 0.36, -0.22);
-      B.beam('matte', 0x222222, new V3(0, y0 + 0.3, 0.3), new V3(0, y0 + 0.5, 0.14), 0.012, 6);
-      B.add('matte', new THREE.TorusGeometry(0.09, 0.012, 6, 16), 0x222222, [0, y0 + 0.5, 0.14], [0.6, 0, 0]);
-      both((s) => lamp(s * 0.13, y1 + 0.1, 0.18, 0.05));
-      B.beam('metal', 0x8a9096, new V3(0, y0 + 0.2, -0.7), new V3(0.12, y0 + 0.36, -0.92), 0.03, 8); // exhaust
+      B.box('matte', 0x2a2a2a, W - 0.06, 0.012, 1.36, 0, floor + 0.006, -0.3);
+      for (const x of [0.22, -0.22]) { B.box('matte', 0x202020, 0.3, 0.08, 0.3, x, floor + 0.05, -0.36); B.box('matte', 0x202020, 0.3, 0.36, 0.07, x, floor + 0.22, -0.54); }
+      B.box('matte', 0x222222, W - 0.1, 0.08, 0.06, 0, top - 0.02, 0.36);                 // dash
+      B.beam('matte', 0x222222, new V3(0.22, top - 0.02, 0.34), new V3(0.22, top + 0.1, 0.18), 0.012, 6);
+      B.add('matte', new THREE.TorusGeometry(0.09, 0.012, 6, 16), 0x222222, [0.22, top + 0.1, 0.18], [0.6, 0, 0]);
+      // low windscreen (clear) in a chrome frame
+      B.box('metal', chrome, W - 0.04, 0.03, 0.03, 0, top + 0.24, 0.42);
+      both((s) => B.box('metal', chrome, 0.03, 0.24, 0.03, s * (W / 2 - 0.03), top + 0.12, 0.42));
+      B.box('clear', tint, W - 0.1, 0.22, 0.01, 0, top + 0.12, 0.42);
+      // roll bar behind the seats
+      const bar = (a, b) => B.beam('metal', chrome, new V3(...a), new V3(...b), 0.03, 10);
+      both((s) => { bar([s * 0.42, top, -0.66], [s * 0.36, 1.82, -0.7]); bar([s * 0.36, 1.82, -0.7], [s * 0.3, top, -1.05]); });
+      bar([-0.36, 1.82, -0.7], [0.36, 1.82, -0.7]);
+      // nose: spare tyre, lamps on stalks
+      B.add('rubber', new THREE.TorusGeometry(0.2, 0.08, 8, 18), 0x1c1c1c, [0, 1.36, 0.86], [Math.PI / 2 - 0.3, 0, 0]);
+      B.cyl('metal', spec.rim, 0.12, 0.06, 0, 1.36, 0.86, 'y', 12);
+      both((s) => { B.beam('metal', chrome, new V3(s * 0.3, 1.3, 1.02), new V3(s * 0.3, 1.46, 1.02), 0.015, 6); B.cyl('metal', chrome, 0.075, 0.08, s * 0.3, 1.5, 1.02, 'z', 16); B.cyl('light', lightW, 0.06, 0.02, s * 0.3, 1.5, 1.065, 'z', 16); });
+      // tail: exposed engine, air filters, twin exhausts, small tail lamps
+      B.box('metal', 0x8a9096, 0.5, 0.22, 0.34, 0, top - 0.02, -1.24);
+      for (const x of [-0.14, 0.14]) B.cyl('metal', chrome, 0.07, 0.08, x, top + 0.13, -1.2, 'y', 12);
+      both((s) => { B.beam('metal', 0xb0b8c0, new V3(s * 0.18, top - 0.1, -1.3), new V3(s * 0.22, top + 0.02, -1.68), 0.035, 10); B.box('light', lightR, 0.07, 0.07, 0.03, s * 0.4, 1.22, -1.6); });
+      numberOn(3, hw, 1.2, 0.72, 0.3, 0.13, 0xffffff);
       break;
     }
   }
@@ -437,7 +493,7 @@ export function buildCrawler(spec, opts = {}) {
     const inner = tw - spec.wheelW / 2;                                       // tyre inner face
     const clear = inner - Math.max(R * Math.sin(lock) + spec.wheelW / 2 * (1 - Math.cos(lock)), R * Math.sin(rollMax)) - 0.1;
     const xa = Math.max(0.1, Math.min(0.3, clear));                          // link / shock mounts on the axle
-    A.cyl('metal', 0x9aa0a6, 0.055, spec.track * 0.72, 0, portal, 0, 'x', 10);
+    A.cyl('metal', 0x9aa0a6, 0.055, 2 * (inner - 0.04), 0, portal, 0, 'x', 10);         // housing, out to the knuckles
     A.add('metal', new THREE.SphereGeometry(0.15, 14, 10), 0x9aa0a6, [0.08, portal - 0.02, 0], [0, 0, 0], [0.9, 1, 1]);  // pumpkin
     if (lock > 0) A.cyl('metal', chrome, 0.018, xa * 2, 0, portal + 0.1, -zf * 0.2, 'x', 6);                         // tie rod
     A.build(ax.group, true, ax.front ? 'axleF' : 'axleR');

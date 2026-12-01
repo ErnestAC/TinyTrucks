@@ -15,19 +15,19 @@ export const VEHICLES = [
   },
   {
     id: 'touring', name: 'Volt GT', kind: 'Touring Car', body: 'touring',
-    color: 0xe53935, accent: 0xffffff, rim: 0xcccccc,
+    color: 0xe53935, accent: 0xffffff, rim: 0xcccccc, rimStyle: 'mesh',
     maxSpeed: 32.5, accel: 22, grip: 9.8, steer: 0.5, offroad: 0.3, bounce: 0.15,
     wheelR: 0.22, wheelW: 0.26, wheelbase: 1.35, track: 1.0, ride: 0.1, knobby: false,
   },
   {
     id: 'drift', name: 'Sideways S', kind: 'Drift Car', body: 'drift',
-    color: 0x8e24aa, accent: 0x00e5ff, rim: 0xffd54f,
+    color: 0x8e24aa, accent: 0x00e5ff, rim: 0xffd54f, rimStyle: 'five',
     maxSpeed: 31.5, accel: 21, grip: 6.2, steer: 0.75, offroad: 0.35, bounce: 0.15,
     wheelR: 0.22, wheelW: 0.28, wheelbase: 1.4, track: 1.05, ride: 0.1, knobby: false,
   },
   {
     id: 'rally', name: 'Gravel King', kind: 'Rally Car', body: 'rally',
-    color: 0xf5f5f5, accent: 0x1565c0, rim: 0xffb300,
+    color: 0xf5f5f5, accent: 0x1565c0, rim: 0xffb300, rimStyle: 'dish',
     maxSpeed: 31, accel: 20, grip: 8.5, steer: 0.58, offroad: 0.7, bounce: 0.25,
     wheelR: 0.27, wheelW: 0.26, wheelbase: 1.3, track: 1.0, ride: 0.2, knobby: true,
   },
@@ -45,7 +45,7 @@ export const VEHICLES = [
   },
   {
     id: 'formula', name: 'Apex F1', kind: 'Formula Pan Car', body: 'formula',
-    color: 0x00bfa5, accent: 0xffffff, rim: 0x2b2f36,
+    color: 0x00bfa5, accent: 0xffffff, rim: 0x2b2f36, rimStyle: 'disc',
     maxSpeed: 35, accel: 24, grip: 11, steer: 0.48, offroad: 0.12, bounce: 0.1,
     wheelR: 0.27, wheelW: 0.32, wheelbase: 1.55, track: 1.12, ride: 0.06, knobby: false,
   },
@@ -63,13 +63,13 @@ export const VEHICLES = [
   },
   {
     id: 'drag', name: 'Quarter Miler', kind: 'Pro-Mod Drag Car', body: 'drag',
-    color: 0x1c1c1f, accent: 0xff6d00, rim: 0xd0d4d9,
+    color: 0x1c1c1f, accent: 0xff6d00, rim: 0xd0d4d9, rimStyle: 'five',
     maxSpeed: 38, accel: 27, grip: 7, steer: 0.36, offroad: 0.2, bounce: 0.15,
     wheelR: 0.3, wheelW: 0.42, frontScale: 0.6, wheelbase: 1.9, track: 1.04, ride: 0.14, knobby: false,
   },
   {
     id: 'mini', name: 'Pocket Rocket', kind: 'Mini Hatch', body: 'mini',
-    color: 0x29b6f6, accent: 0xffffff, rim: 0xf5f5f5,
+    color: 0x29b6f6, accent: 0xffffff, rim: 0xf5f5f5, rimStyle: 'mesh',
     maxSpeed: 30, accel: 24, grip: 11.5, steer: 0.8, offroad: 0.4, bounce: 0.2,
     wheelR: 0.22, wheelW: 0.24, wheelbase: 1.1, track: 0.95, ride: 0.1, knobby: false,
   },
@@ -81,19 +81,19 @@ export const VEHICLES = [
   },
   {
     id: 'kart', name: 'Kart Attack', kind: 'Go-Kart', body: 'kart', mass: 0.7,
-    color: 0x76ff03, accent: 0x212121, rim: 0xffffff,
+    color: 0x76ff03, accent: 0x212121, rim: 0xffffff, rimStyle: 'disc',
     maxSpeed: 27, accel: 25, grip: 12, steer: 0.85, offroad: 0.3, bounce: 0.1,
     wheelR: 0.2, wheelW: 0.24, wheelbase: 1.0, track: 0.92, ride: 0.06, knobby: false,
   },
   {
     id: 'police', name: 'Siren', kind: 'Police Interceptor', body: 'police',
-    color: 0x0d1b3e, accent: 0xffffff, rim: 0xb0b6bd,
+    color: 0x0d1b3e, accent: 0xffffff, rim: 0xb0b6bd, rimStyle: 'steelie',
     maxSpeed: 33.5, accel: 23, grip: 9.5, steer: 0.52, offroad: 0.35, bounce: 0.15,
     wheelR: 0.22, wheelW: 0.26, wheelbase: 1.4, track: 1.02, ride: 0.1, knobby: false,
   },
   {
     id: 'firetruck', name: 'Big Red', kind: 'Fire Engine', body: 'firetruck', mass: 2.2,
-    color: 0xd50000, accent: 0xffffff, rim: 0xe0e0e0,
+    color: 0xd50000, accent: 0xffffff, rim: 0xe0e0e0, rimStyle: 'dish',
     maxSpeed: 27, accel: 15, grip: 7.5, steer: 0.45, offroad: 0.5, bounce: 0.3,
     wheelR: 0.34, wheelW: 0.3, wheelbase: 1.7, track: 1.2, ride: 0.3, knobby: false,
   },
@@ -122,11 +122,12 @@ const KINDS = {
   metal: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.85 }),
   rubber: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }),
   glass: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.06, metalness: 0.7 }),
+  clear: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }),
   light: () => new THREE.MeshBasicMaterial({ vertexColors: true }),
 };
 const kindMats = {};
 const kindMat = (k) => (kindMats[k] ||= KINDS[k]());
-const NO_SHADOW = new Set(['glass', 'light']);
+const NO_SHADOW = new Set(['glass', 'light', 'clear']);
 
 export class PartList {
   constructor() { this.parts = []; }
@@ -212,7 +213,8 @@ export class PartList {
 const wheelCache = new Map();
 function wheelGeometries(spec) {
   const R = spec.wheelR, W = spec.wheelW, knobby = spec.knobby;
-  const key = `${R}|${W}|${knobby}|${spec.rim}`;
+  const style = spec.rimStyle || 'spoke6';
+  const key = `${R}|${W}|${knobby}|${spec.rim}|${style}`;
   if (wheelCache.has(key)) return wheelCache.get(key);
   const tyre = new PartList(), rim = new PartList();
   const Ri = R * 0.64, h = W / 2, Ro = knobby ? R * 0.93 : R;
@@ -231,16 +233,59 @@ function wheelGeometries(spec) {
     // slick: a thin lighter band so rotation is still readable
     tyre.add('rubber', new THREE.CylinderGeometry(R * 1.001, R * 1.001, W * 0.06, 30, 1, true), 0x3a3a3a, [W * 0.3, 0, 0], [0, 0, Math.PI / 2]);
   }
-  // Rim: barrel + outer face (on +X) with 6 spokes + hex nut
+  // Rim: barrel + outer face (on +X) in one of several styles, then the hub nut
   rim.add('metal', new THREE.CylinderGeometry(Ri, Ri, W * 0.86, 22, 1, true), 0x8a8f96, [0, 0, 0], [0, 0, Math.PI / 2]);
-  rim.add('metal', new THREE.TorusGeometry(Ri * 0.96, Ri * 0.08, 6, 22), spec.rim, [W * 0.43, 0, 0], [0, Math.PI / 2, 0]);
-  rim.add('metal', new THREE.CylinderGeometry(Ri * 0.92, Ri * 0.92, 0.01, 22), 0x2a2d31, [W * 0.36, 0, 0], [0, 0, Math.PI / 2]);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    rim.add('metal', new THREE.BoxGeometry(W * 0.12, Ri * 0.82, Ri * 0.17), spec.rim,
-      [W * 0.4, Math.cos(a) * Ri * 0.46, Math.sin(a) * Ri * 0.46], [a, 0, 0]);
+  const fx = W * 0.4, axis = [0, 0, Math.PI / 2];
+  const spoke = (n, w, len, r0, col = spec.rim, depth = W * 0.12, phase = 0) => {
+    for (let i = 0; i < n; i++) {
+      const a = phase + (i / n) * Math.PI * 2;
+      rim.add('metal', new THREE.BoxGeometry(depth, len, w), col, [fx, Math.cos(a) * r0, Math.sin(a) * r0], [a, 0, 0]);
+    }
+  };
+  const lip = (tube = 0.08, col = spec.rim) => rim.add('metal', new THREE.TorusGeometry(Ri * (1 - tube / 2), Ri * tube, 6, 24), col, [W * 0.43, 0, 0], [0, Math.PI / 2, 0]);
+  const face = (r, col, x = W * 0.36, t = 0.012) => rim.add('metal', new THREE.CylinderGeometry(r, r, t, 24), col, [x, 0, 0], axis);
+  switch (style) {
+    case 'five':      // 5 wide star spokes
+      lip(); face(Ri * 0.92, 0x2a2d31);
+      spoke(5, Ri * 0.26, Ri * 0.86, Ri * 0.46);
+      face(Ri * 0.3, spec.rim, W * 0.42, W * 0.08);
+      break;
+    case 'mesh':      // fine cross-spoke mesh
+      lip(0.06); face(Ri * 0.92, 0x2a2d31);
+      spoke(14, Ri * 0.06, Ri * 0.9, Ri * 0.48, spec.rim, W * 0.06);
+      spoke(14, Ri * 0.05, Ri * 0.9, Ri * 0.48, spec.rim, W * 0.05, Math.PI / 14);
+      face(Ri * 0.26, spec.rim, W * 0.42, W * 0.06);
+      break;
+    case 'disc':      // smooth aero cover with a centre ring
+      face(Ri * 0.97, spec.rim, W * 0.42, 0.02);
+      rim.add('metal', new THREE.TorusGeometry(Ri * 0.55, Ri * 0.03, 6, 24), 0x2a2d31, [W * 0.435, 0, 0], [0, Math.PI / 2, 0]);
+      break;
+    case 'steelie':   // pressed steel wheel: round holes, chrome hubcap
+      face(Ri * 0.97, spec.rim, W * 0.38, 0.02);
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; rim.add('matte', new THREE.CylinderGeometry(Ri * 0.12, Ri * 0.12, 0.024, 12), 0x141414, [W * 0.385, Math.cos(a) * Ri * 0.62, Math.sin(a) * Ri * 0.62], axis); }
+      rim.add('metal', new THREE.SphereGeometry(Ri * 0.34, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0xe8ecf0, [W * 0.39, 0, 0], [0, 0, -Math.PI / 2], [1, 0.45, 1]);
+      break;
+    case 'dish':      // deep chrome dish with recessed spokes
+      lip(0.16, 0xe8ecf0); face(Ri * 0.84, 0x2a2d31, W * 0.2);
+      spoke(8, Ri * 0.08, Ri * 0.8, Ri * 0.42, spec.rim, W * 0.1);
+      face(Ri * 0.24, 0xe8ecf0, W * 0.3, W * 0.2);
+      break;
+    case 'beadlock':  // crawler beadlock: outer ring held by a ring of bolts
+      lip(0.14); face(Ri * 0.84, 0x2a2d31);
+      for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; rim.add('metal', new THREE.CylinderGeometry(Ri * 0.035, Ri * 0.035, W * 0.05, 6), 0xd8dde3, [W * 0.47, Math.cos(a) * Ri * 0.86, Math.sin(a) * Ri * 0.86], axis); }
+      spoke(6, Ri * 0.17, Ri * 0.74, Ri * 0.4);
+      break;
+    default:          // six classic spokes
+      rim.add('metal', new THREE.TorusGeometry(Ri * 0.96, Ri * 0.08, 6, 22), spec.rim, [W * 0.43, 0, 0], [0, Math.PI / 2, 0]);
+      face(Ri * 0.92, 0x2a2d31);
+      spoke(6, Ri * 0.17, Ri * 0.82, Ri * 0.46);
   }
   rim.add('metal', new THREE.CylinderGeometry(Ri * 0.26, Ri * 0.26, W * 0.2, 6), 0xd8dde3, [W * 0.44, 0, 0], [0, 0, Math.PI / 2]);
+  // inside of the wheel: back plate closing the rim, a brake disc, and a hub carrier that
+  // pokes out past the tyre's inner face so arms, uprights and axles have something to meet
+  rim.add('metal', new THREE.CylinderGeometry(Ri * 0.97, Ri * 0.97, 0.012, 22), 0x6b7178, [-W * 0.42, 0, 0], [0, 0, Math.PI / 2]);
+  rim.add('metal', new THREE.CylinderGeometry(Ri * 0.68, Ri * 0.68, 0.016, 20), 0xa4aab0, [-W * 0.18, 0, 0], [0, 0, Math.PI / 2]);
+  rim.add('metal', new THREE.CylinderGeometry(Ri * 0.3, Ri * 0.3, W * 1.02, 12), 0x8a9096, [-W * 0.13, 0, 0], [0, 0, Math.PI / 2]);
   const res = { tyre, rim };
   wheelCache.set(key, res);
   return res;
@@ -483,6 +528,19 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       B.box('paint', acc, 1.02, 0.03, 0.3, 0, 0.74, -0.98, -0.12);
       for (const s of [-1, 1]) { B.box('paint', main, 0.02, 0.16, 0.34, s * 0.51, 0.72, -0.98); B.box('matte', dark, 0.04, 0.4, 0.06, s * 0.12, 0.52, -0.92); }
       B.box('light', lightR, 0.08, 0.05, 0.02, 0, 0.32, -0.96); // rain light
+      // open-wheel suspension: upper + lower wishbones (two legs each) from the tub to each hub,
+      // a pushrod up to the body, and drive shafts to the rear hubs (unsprung, on the root)
+      for (const front of [true, false]) for (const s of [-1, 1]) {
+        const z = (front ? 1 : -1) * spec.wheelbase / 2, hubX = s * (spec.track / 2 - spec.wheelW / 2 - 0.01), hy = R;
+        const inX = s * (front ? 0.19 : 0.3), arm = (y0, y1, r) => {
+          for (const dz of [-0.14, 0.14]) Rt.beam('matte', 0x202226, new V3(inX, y0, z + dz), new V3(hubX, y1, z), r);
+        };
+        arm(spec.ride + 0.1, hy - 0.06, 0.016);                     // lower wishbone
+        arm(spec.ride + 0.24, hy + 0.06, 0.014);                    // upper wishbone
+        Rt.beam('metal', 0xc8ccd2, new V3(hubX * 0.85, hy - 0.05, z), new V3(inX * 0.9, spec.ride + 0.3, z + (front ? -0.08 : 0.08)), 0.01); // pushrod
+        Rt.cyl('metal', 0x9aa0a6, 0.03, 0.06, hubX, hy, z, 'x', 10);                                         // upright
+        if (!front) Rt.beam('metal', 0x8a9096, new V3(inX * 0.5, hy, z), new V3(hubX, hy, z), 0.02);      // drive shaft
+      }
       addDecals(body, decalMaterial(number, acc, decalDark), 0.34 + 0.04, 0.15, -0.1, 0.5, 0.18);
       break;
     }
