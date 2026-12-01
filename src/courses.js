@@ -13,7 +13,7 @@ const CELL = 0.25;          // heightfield spacing (game metres)
 const MARGIN = 14;          // heightfield extends this far past the trail
 const BLEND = 4;            // the outer band flattens to the apron level
 
-/** Surfaces: friction and colour. `wet` is decided per vertex near the waterline. */
+/** Surfaces: friction and color. `wet` is decided per vertex near the waterline. */
 export const SURF = [
   { name: 'ground', mu: 0.85 },       // 0 theme ground (grass, gravel, sand, carpet)
   { name: 'rock', mu: 1.15 },         // 1 granite / river stone
@@ -134,16 +134,21 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 // ---------------------------------------------------------------------------
 // Course
 // ---------------------------------------------------------------------------
+// Trail stretch per course, aiming at ~45-50 s for the autopilot (about 60-90 s for a player)
+const COURSE_SCALE = { backyard: 1.7, creek: 1.32, canyon: 1.1, fort: 1.8, quarry: 1.3, snowpass: 1.6, garage: 1.65, beach: 1.45 };
+
 export class Course {
   constructor(def) {
-    this.def = { ...def, fog: def.fog, weather: def.weather };
+    // longer runs: the trail is stretched by `scale` and the gate list repeated to keep the spacing
+    const k = COURSE_SCALE[def.id] ?? 1, n = Math.round(def.gates.length * k);
+    this.def = { ...def, trail: def.trail.map(([x, z]) => [x * k, z * k]), gates: Array.from({ length: n }, (_, i) => def.gates[i % def.gates.length]) };
     this.theme = THEMES[def.theme];
     this.isCourse = true;
-    this._trail(def);
+    this._trail(this.def);
     this._grid();
     this._terrain();
     this._gates();
-    this._colours();
+    this._colors();
   }
 
   // ---- trail: open Catmull-Rom through the def points, sampled every 0.5 m ----
@@ -238,8 +243,8 @@ export class Course {
     const n = this.nx * this.nz;
     this.h = new Float32Array(n);
     this.mat = new Uint8Array(n);
-    this.tint = new Float32Array(n);        // per-stamp colour variation
-    this.col = new Uint32Array(n);          // explicit colour (books, blocks), 0 = none
+    this.tint = new Float32Array(n);        // per-stamp color variation
+    this.col = new Uint32Array(n);          // explicit color (books, blocks), 0 = none
     this._distField();
   }
 
@@ -387,7 +392,7 @@ export class Course {
     });
   }
 
-  /** Stamp fn(u, v) -> [height above the gate's ground, material, colour?] | null around a gate. */
+  /** Stamp fn(u, v) -> [height above the gate's ground, material, color?] | null around a gate. */
   _local(q, r, fn, mode = 'max') {
     const g0 = q.g0 ?? this.height(q.x, q.z);  // ground under the gate before this feature
     const lx = q.tz, lz = -q.tx; // left
@@ -588,8 +593,8 @@ export class Course {
     return Math.abs(lat) <= q.half;
   }
 
-  // ---- vertex colours ----
-  _colours() {
+  // ---- vertex colors ----
+  _colors() {
     const th = this.theme, { nx, nz, h, mat, tint, col } = this;
     const C = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
     const g0 = C(th.ground[0]), g1 = C(th.ground[1]), trail = C(th.trail), r0 = C(th.rock[0]), r1 = C(th.rock[1]);
@@ -888,7 +893,7 @@ export class Course {
   _buildStars(g) { return Track.prototype._buildStars.call(this, g); }
 }
 
-// Grain texture multiplied over the vertex colours (keeps the terrain from looking plastic)
+// Grain texture multiplied over the vertex colors (keeps the terrain from looking plastic)
 let detailTex = null;
 function detailTexture() {
   if (detailTex) return detailTex;

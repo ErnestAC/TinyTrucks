@@ -1,5 +1,17 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import OVERRIDES from './model-overrides.js';
+
+/**
+ * Model edits: `model` is the vehicle being built (set by buildVehicle / buildCrawler) so each
+ * PartList can look up its art edits; the editor sets `editMode` to get one mesh per part.
+ */
+export const MODEL_EDIT = { model: null, editMode: false, overrides: OVERRIDES };
+const EDIT_SHAPES = {
+  box: () => new THREE.BoxGeometry(1, 1, 1),
+  cyl: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 16),
+  sphere: () => new THREE.SphereGeometry(0.5, 16, 12),
+};
 
 // ---------------------------------------------------------------------------
 // Vehicle specs. Units: game metres; a touring car is ~2.1 long.
@@ -112,7 +124,7 @@ export function vehicleStats(v) {
 // Model construction
 //
 // Parts are collected per parent (the sprung `body`, or the unsprung `root`) and per
-// material kind, then merged into one mesh per (parent, kind) with vertex colours.
+// material kind, then merged into one mesh per (parent, kind) with vertex colors.
 // A detailed car is ~15 draw calls instead of ~40.
 // ---------------------------------------------------------------------------
 const V3 = THREE.Vector3;
@@ -184,8 +196,35 @@ export class PartList {
 
   /** Merge into one mesh per material kind and add them to `parent`. */
   build(parent, castShadow = true, label = '') {
+    // apply art edits from the model editor (moved / recolored / hidden parts, added parts)
+    const ov = (label && MODEL_EDIT.model && MODEL_EDIT.overrides[MODEL_EDIT.model]) || null;
+    const parts = [];
+    this.parts.forEach((p, i) => {
+      const id = `${label}#${i}`, o = ov?.parts?.[id];
+      if (o?.hide && !MODEL_EDIT.editMode) return;
+      parts.push({ kind: p.kind, geo: p.geo, color: o?.c ?? p.color, m: o?.m ? new THREE.Matrix4().fromArray(o.m) : p.m, id, hidden: !!o?.hide, orig: p });
+    });
+    (ov?.added || []).forEach((a, j) => {
+      if (a.list === label && EDIT_SHAPES[a.shape]) parts.push({ kind: a.kind, geo: EDIT_SHAPES[a.shape](), color: a.color, m: new THREE.Matrix4().fromArray(a.m), id: `${label}+${j}`, added: j });
+    });
+    if (MODEL_EDIT.editMode) {
+      // editor: one mesh per part, carrying its transform so it can be picked and moved
+      for (const p of parts) {
+        const g = p.geo.clone();
+        g.clearGroups();
+        const c = new THREE.Color(p.color), n = g.attributes.position.count, col = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        const mesh = new THREE.Mesh(g, kindMat(p.kind));
+        p.m.decompose(mesh.position, mesh.quaternion, mesh.scale);
+        mesh.castShadow = castShadow && !NO_SHADOW.has(p.kind);
+        mesh.userData.part = { model: MODEL_EDIT.model, list: label, id: p.id, kind: p.kind, color: p.color, hidden: p.hidden, added: p.added, origM: p.orig?.m.toArray(), origColor: p.orig?.color };
+        parent.add(mesh);
+      }
+      return;
+    }
     const buckets = new Map();
-    for (const p of this.parts) {
+    for (const p of parts) {
       let g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone();
       g.clearGroups();
       g.applyMatrix4(p.m);
@@ -373,6 +412,7 @@ function corner(P, spec, side, front, { towerY, innerX, springColor }) {
  * opts.number: race number on the doors (default 7 — the player's number, as on the app icon).
  */
 export function buildVehicle(spec, colorOverride, opts = {}) {
+  MODEL_EDIT.model = spec.id;
   const root = new THREE.Group();
   const body = new THREE.Group(); // sprung: pitches / rolls / bounces
   root.add(body);
@@ -401,6 +441,25 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       B.add(kind, new THREE.TorusGeometry(r + tube + gap, tube, 6, 18, Math.PI), color, [s * hw, r - spec.ride, zf * spec.wheelbase / 2], [0, Math.PI / 2, 0]);
     }
   };
+  // Clear cabin over the glass profile ([z, y], rear-bottom first, front-bottom last): see-through
+  // glass, body-colored pillars at the four corners, and a driver in a helmet at the wheel
+  const cabin = (pts, width, bevel = 0.02) => {
+    B.extrude('clear', 0xa9d2ee, pts, width, bevel);
+    const hx = width / 2 - 0.005, n = pts.length;
+    for (const sd of [-1, 1]) {
+      B.beam('paint', main, new V3(sd * hx, pts[0][1], pts[0][0]), new V3(sd * hx, pts[1][1] + 0.01, pts[1][0]), 0.018);
+      B.beam('paint', main, new V3(sd * hx, pts[n - 1][1], pts[n - 1][0]), new V3(sd * hx, pts[n - 2][1] + 0.01, pts[n - 2][0]), 0.016);
+    }
+    const yb = Math.min(...pts.map((p) => p[1])), yt = Math.max(...pts.map((p) => p[1]));
+    const z0 = pts[0][0], z1 = pts[n - 1][0], mid = (z0 + z1) / 2, h = yt - yb;
+    B.box('matte', 0x2a2a2a, width - 0.08, 0.01, (z1 - z0) * 0.7, 0, yb + 0.006, mid);
+    const dx = Math.min(0.2, width / 4), seatZ = mid - (z1 - z0) * 0.08;
+    B.box('matte', 0x333333, width * 0.3, 0.05, 0.18, dx, yb + 0.03, seatZ);
+    B.box('matte', 0x333333, width * 0.3, h * 0.55, 0.05, dx, yb + h * 0.3, seatZ - 0.1);
+    B.add('paint', new THREE.SphereGeometry(Math.min(0.075, h * 0.24), 12, 8), acc, [dx, yb + h * 0.55, seatZ - 0.01]);   // driver's helmet
+    B.box('glass', 0x111111, Math.min(0.1, width * 0.18), Math.min(0.03, h * 0.1), 0.02, dx, yb + h * 0.56, seatZ + Math.min(0.07, h * 0.22)); // visor
+    B.add('matte', new THREE.TorusGeometry(Math.min(0.05, h * 0.16), 0.008, 6, 14), 0x222222, [dx, yb + h * 0.42, seatZ + 0.14], [0.5, 0, 0]);
+  };
   const bodyClips = (pts) => pts.forEach(([x, y, z]) => B.cyl('metal', 0xf2f2f2, 0.018, 0.08, x, y, z, 'y', 6));
 
   switch (spec.body) {
@@ -409,7 +468,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       const wide = spec.body === 'drift' ? 1.12 : 1;
       const hw = 0.5 * wide;
       B.extrude('paint', main, [[-1.08, 0.02], [-1.1, 0.2], [-1.06, 0.44], [-0.9, 0.48], [0.38, 0.46], [0.9, 0.43], [1.06, 0.3], [1.1, 0.14], [1.06, 0.04]], 1.0 * wide, 0.05, 0, wells(0.05));
-      B.extrude('glass', 0x24406e, [[-0.86, 0.47], [-0.52, 0.72], [0.02, 0.72], [0.44, 0.46]], 0.86 * wide, 0.02);
+      cabin([[-0.86, 0.47], [-0.52, 0.72], [0.02, 0.72], [0.44, 0.46]], 0.86 * wide, 0.02);
       B.extrude('paint', main, [[-0.5, 0.7], [-0.48, 0.75], [0.0, 0.75], [0.03, 0.7]], 0.86 * wide, 0.02);
       // stripes: one along the roof, one laid on the sloping bonnet (0.38,0.39) -> (1.05,0.26)
       B.box('paint', acc, 0.16, 0.012, 0.5, 0, 0.774, -0.24); // roof top = 0.75 + 0.02 bevel
@@ -433,7 +492,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
         B.box('paint', acc, 0.02, 0.15, 0.32, s * wingW / 2, 0.78, -0.98);
         B.box('matte', dark, 0.04, 0.26, 0.08, s * 0.3, 0.64, -0.95);
       }
-      // drift car: chunky widebody arches in body colour; touring: slim black lips
+      // drift car: chunky widebody arches in body color; touring: slim black lips
       if (spec.body === 'drift') arches(hw + 0.04, 0.06, main, 'paint', WELL + 0.02); else arches(hw + 0.04, 0.025, dark, 'matte', WELL);
       addDecals(body, decalMaterial(number, acc, decalDark), hw + 0.05, 0.3, -0.08, 0.86, 0.3, span);
       break;
@@ -441,7 +500,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
     case 'rally': {
       const hw = 0.5;
       B.extrude('paint', main, [[-1.06, 0.04], [-1.08, 0.24], [-1.04, 0.47], [0.35, 0.47], [0.88, 0.42], [1.06, 0.26], [1.08, 0.06]], 1.0, 0.05, 0, wells(0.05));
-      B.extrude('glass', 0x24406e, [[-1.0, 0.46], [-0.88, 0.76], [0.0, 0.76], [0.38, 0.46]], 0.9, 0.02);
+      cabin([[-1.0, 0.46], [-0.88, 0.76], [0.0, 0.76], [0.38, 0.46]], 0.9, 0.02);
       B.extrude('paint', main, [[-0.9, 0.74], [-0.9, 0.79], [-0.02, 0.79], [0.0, 0.74]], 0.92, 0.02);
       B.box('paint', acc, 1.04, 0.1, span[1] - span[0], 0, 0.36, (span[0] + span[1]) / 2); // livery band, between the wheels
       B.box('matte', dark, 0.26, 0.07, 0.32, 0, 0.83, -0.28); // roof scoop
@@ -468,19 +527,42 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       const S = (pts) => pts.map(([z, y]) => [z * k, y * k]);
       const L = mono ? 1 : 1.16; // the short-course truck is longer so its big wheels fit inside the wells
       B.extrude('paint', main, S([[-1.12 * L, 0.0], [-1.14 * L, 0.3], [-1.12 * L, 0.52], [0.45, 0.52], [0.95 * L, 0.5], [1.14 * L, 0.32], [1.15 * L, 0.02]]), bw * k, 0.05, 0, mono ? null : wells(0.05));
-      B.extrude('glass', 0x24406e, S([[-0.46, 0.51], [-0.4, 0.88], [0.2, 0.88], [0.47, 0.51]]), (bw - 0.2) * k, 0.02);
+      cabin(S([[-0.46, 0.51], [-0.4, 0.88], [0.2, 0.88], [0.47, 0.51]]), (bw - 0.2) * k, 0.02);
       B.extrude('paint', main, S([[-0.42, 0.86], [-0.42, 0.92], [0.18, 0.92], [0.18, 0.86]]), (bw - 0.16) * k, 0.02);
       B.box('matte', dark, (bw - 0.2) * k, 0.05, 0.6 * k, 0, 0.52 * k, -0.78 * k); // bed liner
       B.box('paint', acc, (bw + 0.02) * k, 0.09, mono ? 1.5 * k : span[1] - span[0], 0, 0.2 * k, mono ? 0.05 : (span[0] + span[1]) / 2); // side band
       for (const s of [-1, 1]) {
-        B.box('light', lightW, 0.16, 0.08, 0.03, s * 0.24 * k, 0.34 * k, 1.155 * k * L);
+        if (!mono) B.box('light', lightW, 0.16, 0.08, 0.03, s * 0.24 * k, 0.34 * k, 1.155 * k * L);
         B.box('light', lightR, 0.1, 0.12, 0.03, s * (hw - 0.1), 0.32 * k, -1.14 * k * L);
       }
       if (mono) {
+        const nose = 1.15 * k + 0.05, hood = 0.5 * k;
+        // face: chrome grille with slots, round headlights in chrome bezels
+        B.box('metal', chrome, 0.46, 0.17, 0.03, 0, 0.3, nose);
+        B.box('matte', 0x111111, 0.4, 0.12, 0.03, 0, 0.3, nose + 0.006);
+        for (let i = 0; i < 6; i++) B.box('metal', 0x9aa0a6, 0.012, 0.11, 0.012, -0.17 + i * 0.068, 0.3, nose + 0.022);
+        for (const s of [-1, 1]) { B.cyl('metal', chrome, 0.075, 0.03, s * 0.31, 0.31, nose, 'z', 16); B.cyl('light', lightW, 0.058, 0.032, s * 0.31, 0.31, nose + 0.008, 'z', 16); }
+        // hood scoop
+        B.box('paint', main, 0.3, 0.07, 0.36, 0, hood + 0.06, 0.66);
+        B.box('matte', 0x111111, 0.26, 0.04, 0.02, 0, hood + 0.07, 0.85);
+        // roof light bar
         B.box('matte', dark, 0.7, 0.06, 0.1, 0, 0.92, 0.08);
-        for (let i = 0; i < 4; i++) B.box('light', 0xfff3b0, 0.12, 0.08, 0.04, -0.27 + i * 0.18, 0.97, 0.1); // roof light bar
-        B.box('metal', chrome, 0.86, 0.12, 0.08, 0, 0.1, 1.18); // chrome bumpers
-        B.box('metal', chrome, 0.86, 0.12, 0.08, 0, 0.1, -1.12);
+        for (let i = 0; i < 4; i++) B.box('light', 0xfff3b0, 0.12, 0.06, 0.03, -0.27 + i * 0.18, 0.92, 0.135);
+        // chrome exhaust stacks behind the cab, roll bar with light pods in the bed
+        for (const s of [-1, 1]) {
+          B.cyl('metal', chrome, 0.045, 0.6, s * 0.3, 0.8, -0.5, 'y', 12);
+          B.cyl('matte', 0x111111, 0.046, 0.04, s * 0.3, 1.1, -0.5, 'y', 12);
+          B.beam('metal', 0x2b2d31, new V3(s * 0.33, 0.5, -0.62), new V3(s * 0.3, 0.98, -0.66), 0.025);
+          B.cyl('metal', chrome, 0.05, 0.05, s * 0.18, 1.02, -0.64, 'z', 14); B.cyl('light', 0xfff3b0, 0.04, 0.052, s * 0.18, 1.02, -0.62, 'z', 14);
+          B.box('paint', main, 0.08, 0.05, 0.05, s * (hw + 0.06), 0.66, 0.36);                       // mirrors
+          B.box('matte', dark, 0.05, 0.03, 0.5, s * (hw + 0.07), 0.04, 0.0);                        // side steps
+        }
+        B.beam('metal', 0x2b2d31, new V3(-0.3, 0.98, -0.66), new V3(0.3, 0.98, -0.66), 0.025);
+        // tube bumpers
+        for (const [z, d] of [[1.2, 1], [-1.13, -1]]) {
+          B.beam('metal', chrome, new V3(-0.42, 0.1, z), new V3(0.42, 0.1, z), 0.045);
+          for (const s of [-1, 1]) B.beam('metal', chrome, new V3(s * 0.42, 0.1, z), new V3(s * 0.34, 0.24, z - d * 0.08), 0.03);
+        }
       } else {
         // bull bar + spare wheel in the bed
         B.add('metal', new THREE.TorusGeometry(0.3, 0.035, 6, 16, Math.PI), chrome, [0, 0.12, 1.39], [0, 0, 0]);
@@ -489,8 +571,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
         B.cyl('metal', spec.rim, 0.13, 0.08, 0, 0.6, -0.8, 'y', 12);
       }
       bodyClips([[0.3, 0.55 * k, 0.75 * k], [-0.3, 0.55 * k, 0.75 * k], [0.3, 0.55 * k, -1.0 * k], [-0.3, 0.55 * k, -1.0 * k]]);
-      if (mono) arches(spec.track / 2 - spec.wheelW / 2 + 0.02, 0.05, dark, 'matte', 0.06); // flares over the outboard wheels
-      else arches(hw + 0.04, 0.05, acc, 'matte', WELL);
+      if (!mono) arches(hw + 0.04, 0.05, acc, 'matte', WELL); // monster truck: bare tyres, no fenders
       addDecals(body, decalMaterial(number, mono ? 0xffd600 : 0xffffff, decalDark), hw + 0.05, 0.32 * k, 0.05, 0.95, 0.36, mono ? null : span);
       if (mono) {
         // exposed chassis: rails, axles, 4-link bars and dual shocks per corner
@@ -503,10 +584,11 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
           for (const s of [-1, 1]) {
             Rt.beam('matte', dark, new V3(s * 0.25, yA + 0.12, z - zf * 0.55), new V3(s * 0.32, yA + 0.02, z), 0.03); // links
             for (const o of [-0.09, 0.09]) {
-              const top = new V3(s * 0.3, yA + 0.85, z + o), bot = new V3(s * (spec.track / 2 - spec.wheelW / 2 - 0.06), yA + 0.05, z + o);
+              // dual shocks stand between the body side and the tyre, like a real monster truck
+              const top = new V3(s * (hw + 0.1), spec.ride + 0.42, z + o * 1.6), bot = new V3(s * (spec.track / 2 - spec.wheelW / 2 - 0.06), yA + 0.05, z + o);
               Rt.beam('metal', 0xc8ccd2, top, bot, 0.035);
               const dir = new V3().subVectors(bot, top), q = new THREE.Quaternion().setFromUnitVectors(new V3(0, 0, 1), dir.clone().normalize());
-              for (let i = 0; i < 8; i++) Rt.addM('paint', new THREE.TorusGeometry(0.07, 0.016, 4, 10), 0xffd600, new THREE.Matrix4().compose(new V3().copy(top).addScaledVector(dir, 0.08 + i * 0.075), q, new V3(1, 1, 1)));
+              for (let i = 0; i < 6; i++) Rt.addM('paint', new THREE.TorusGeometry(0.06, 0.014, 4, 10), 0xffd600, new THREE.Matrix4().compose(new V3().copy(top).addScaledVector(dir, 0.08 + i * 0.075), q, new V3(1, 1, 1)));
             }
           }
         }
@@ -548,7 +630,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       // cab-forward truck shell over big exposed wheels, rear wing, exposed suspension
       const hw = 0.38; // body between the wheels; big tyres stay outboard under the flares
       B.extrude('paint', main, [[-1.0, 0.05], [-1.02, 0.4], [0.55, 0.4], [0.98, 0.33], [1.06, 0.15], [1.0, 0.05]], 0.76, 0.05);
-      B.extrude('glass', 0x24406e, [[-0.2, 0.39], [-0.12, 0.68], [0.35, 0.68], [0.58, 0.39]], 0.7, 0.02);
+      cabin([[-0.2, 0.39], [-0.12, 0.68], [0.35, 0.68], [0.58, 0.39]], 0.7, 0.02);
       B.extrude('paint', main, [[-0.14, 0.66], [-0.14, 0.71], [0.33, 0.71], [0.36, 0.66]], 0.72, 0.02);
       B.box('matte', dark, 0.64, 0.04, 0.55, 0, 0.42, -0.62); // bed
       B.box('paint', acc, 0.78, 0.07, 1.6, 0, 0.2, 0.05); // side band
@@ -560,7 +642,6 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
         B.box('light', lightR, 0.1, 0.07, 0.03, s * 0.28, 0.33, -1.02);
       }
       bodyClips([[0.22, 0.43, 0.8], [-0.22, 0.43, 0.8], [0.22, 0.43, -0.92], [-0.22, 0.43, -0.92]]);
-      arches(spec.track / 2 - spec.wheelW / 2 + 0.03, 0.05, acc, 'paint', 0.06);
       for (const zf of [1, -1]) Rt.box('matte', dark, 0.6, 0.3, 0.04, 0, spec.ride + 0.2, zf * (spec.wheelbase / 2 - 0.1));
       for (const front of [true, false]) for (const sd of [-1, 1]) corner(Rt, spec, sd, front, { towerY: spec.ride + 0.32, innerX: 0.18, springColor: 0xff3b30 });
       addDecals(body, decalMaterial(number, 0xffffff, decalDark), hw + 0.05, 0.27, 0.2, 0.62, 0.24);
@@ -570,7 +651,9 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       // boxy 4x4: tube roll cage, winch, spare on the back, solid axles with links + shocks
       const hw = 0.38; // narrow tub between the big outboard tyres
       B.extrude('paint', main, [[-0.85, 0.05], [-0.88, 0.42], [0.25, 0.42], [0.85, 0.38], [0.92, 0.2], [0.88, 0.05]], 0.76, 0.05);
-      B.extrude('glass', 0x24406e, [[0.2, 0.41], [0.12, 0.72], [0.16, 0.72], [0.27, 0.41]], 0.7, 0.015);
+      B.extrude('clear', 0xa9d2ee, [[0.2, 0.41], [0.12, 0.72], [0.16, 0.72], [0.27, 0.41]], 0.7, 0.015);   // windscreen
+      B.beam('paint', main, new V3(-0.35, 0.73, 0.14), new V3(0.35, 0.73, 0.14), 0.018);
+      for (const sx of [-1, 1]) B.beam('paint', main, new V3(sx * 0.35, 0.42, 0.24), new V3(sx * 0.35, 0.73, 0.14), 0.018);
       B.box('matte', dark, 0.78, 0.12, 0.12, 0, 0.12, 0.96); // bumper
       B.box('matte', 0x3a3d42, 0.32, 0.12, 0.12, 0, 0.22, 0.97); // winch
       B.cyl('metal', chrome, 0.012, 0.3, 0, 0.22, 1.1, 'z', 6); // winch line
@@ -590,7 +673,6 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       for (let i = 0; i < 4; i++) B.box('light', 0xfff3b0, 0.12, 0.07, 0.04, -0.27 + i * 0.18, 0.9, 0.1); // cage light bar
       B.add('rubber', new THREE.TorusGeometry(0.24, 0.1, 8, 18), 0x1c1c1c, [0, 0.5, -0.96], [0, 0, 0]); // spare wheel
       B.cyl('metal', spec.rim, 0.15, 0.1, 0, 0.5, -0.96, 'z', 12);
-      arches(spec.track / 2 - spec.wheelW / 2 + 0.03, 0.045, dark, 'matte', 0.06);
       addDecals(body, decalMaterial(number, acc, decalDark), hw + 0.05, 0.26, -0.15, 0.7, 0.26);
       // solid axles, links and shocks (unsprung, on the root)
       const yA = R;
@@ -613,10 +695,28 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       const hw = 0.45;
       // raised tail over the big rear slicks, low nose over the skinny fronts
       B.extrude('paint', main, [[-1.38, 0.04], [-1.4, 0.56], [-0.9, 0.58], [0.35, 0.44], [1.2, 0.3], [1.28, 0.06]], 0.9, 0.05, 0, wells(0.05));
-      B.extrude('glass', 0x24406e, [[-0.62, 0.52], [-0.46, 0.76], [0.0, 0.76], [0.3, 0.45]], 0.78, 0.02);
+      cabin([[-0.62, 0.52], [-0.46, 0.76], [0.0, 0.76], [0.3, 0.45]], 0.78, 0.02);
       B.extrude('paint', main, [[-0.48, 0.74], [-0.48, 0.79], [-0.02, 0.79], [0.0, 0.74]], 0.8, 0.02);
-      B.box('metal', 0xb0b8c0, 0.3, 0.16, 0.36, 0, 0.56, 0.62);                // supercharger
-      B.box('matte', dark, 0.34, 0.12, 0.2, 0, 0.68, 0.66);                    // scoop
+      // blower: chrome case, belt drive at the front, orange injector hat with butterflies
+      B.box('metal', 0xd8dde3, 0.3, 0.16, 0.38, 0, 0.56, 0.62);
+      for (let i = 0; i < 5; i++) B.box('metal', 0xa9b0b7, 0.31, 0.012, 0.012, 0, 0.6, 0.47 + i * 0.07);
+      B.box('matte', dark, 0.12, 0.2, 0.03, 0, 0.52, 0.83);                    // belt
+      B.box('paint', acc, 0.36, 0.1, 0.24, 0, 0.69, 0.64);                     // injector hat
+      for (const x of [-0.1, 0, 0.1]) B.box('matte', 0x111111, 0.06, 0.012, 0.16, x, 0.745, 0.64);
+      // zoomie headers out of the bonnet sides, bonnet stripes and pins, splitter
+      for (const sd of [-1, 1]) for (let i = 0; i < 4; i++) {
+        const z = 0.3 + i * 0.11;
+        B.beam('metal', 0xc9ced4, new V3(sd * 0.3, 0.42, z), new V3(sd * 0.46, 0.6, z - 0.08), 0.022, 8);
+      }
+      for (const x of [-0.11, 0.11]) B.stripe('paint', acc, 0.07, [0.35, 0.44], [1.2, 0.3], 0.052, x);
+      for (const x of [-0.3, 0.3]) B.cyl('metal', chrome, 0.015, 0.02, x, 0.36, 1.05, 'y', 8);
+      B.box('matte', dark, 0.86, 0.025, 0.12, 0, 0.05, 1.3);
+      for (const sd of [-1, 1]) {
+        B.box('paint', main, 0.08, 0.05, 0.05, sd * 0.42, 0.56, 0.18);          // mirrors
+        B.box('glass', 0x8fb4d8, 0.004, 0.04, 0.04, sd * 0.46, 0.56, 0.18);
+        B.box('matte', 0x111111, 0.006, 0.36, 0.012, sd * (hw + 0.05), 0.3, 0.32); // door seam
+      }
+      B.box('paint', acc, 0.08, 0.05, 0.05, 0, 0.5, -1.53);                     // chute handle
       B.box('paint', acc, 0.92, 0.04, 0.32, 0, 1.0, -1.3, -0.08);              // wing
       for (const sd of [-1, 1]) {
         B.box('paint', acc, 0.02, 0.18, 0.36, sd * 0.46, 0.96, -1.3);
@@ -639,7 +739,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       const hw = 0.46;
       // short overhangs but long enough to wrap the wheels: wheels sit right at the corners
       B.extrude('paint', main, [[-0.88, 0.04], [-0.9, 0.44], [0.3, 0.44], [0.78, 0.4], [0.9, 0.06]], 0.92, 0.05, 0, wells(0.05));
-      B.extrude('glass', 0x24406e, [[-0.86, 0.43], [-0.78, 0.74], [0.1, 0.74], [0.32, 0.43]], 0.86, 0.02);
+      cabin([[-0.86, 0.43], [-0.78, 0.74], [0.1, 0.74], [0.32, 0.43]], 0.86, 0.02);
       B.extrude('paint', acc, [[-0.8, 0.72], [-0.8, 0.78], [0.1, 0.78], [0.12, 0.72]], 0.9, 0.02);
       for (const x of [-0.12, 0.12]) B.stripe('paint', acc, 0.09, [0.3, 0.44], [0.78, 0.4], 0.056, x); // twin bonnet stripes
       for (const sd of [-1, 1]) {
@@ -658,7 +758,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       // long-travel desert truck: bed cage with two spares, roof light bar, bypass shocks, big flares
       const hw = 0.42; // narrow body between long-travel outboard wheels
       B.extrude('paint', main, [[-1.3, 0.0], [-1.32, 0.32], [-1.25, 0.45], [0.3, 0.45], [1.05, 0.4], [1.32, 0.24], [1.35, 0.02]], 0.84, 0.05);
-      B.extrude('glass', 0x24406e, [[-0.5, 0.44], [-0.42, 0.82], [0.22, 0.82], [0.5, 0.44]], 0.76, 0.02);
+      cabin([[-0.5, 0.44], [-0.42, 0.82], [0.22, 0.82], [0.5, 0.44]], 0.76, 0.02);
       B.extrude('paint', main, [[-0.44, 0.8], [-0.44, 0.86], [0.2, 0.86], [0.22, 0.8]], 0.78, 0.02);
       B.box('paint', acc, 0.86, 0.08, 2.0, 0, 0.18, 0.05);                      // livery band
       B.box('matte', dark, 0.74, 0.05, 0.72, 0, 0.46, -0.9);                    // bed
@@ -677,7 +777,6 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
         B.box('light', lightR, 0.1, 0.12, 0.03, sd * 0.32, 0.3, -1.33);
         for (const o of [-0.06, 0.06]) B.cyl('metal', 0xc8ccd2, 0.04, 0.42, sd * 0.26 + o, 0.62, -1.15, 'y', 8); // bypass shocks in the bed
       }
-      arches(spec.track / 2 - spec.wheelW / 2 + 0.03, 0.06, acc, 'paint', 0.06);
       addDecals(body, decalMaterial(number, acc, decalDark), hw + 0.05, 0.32, 0.4, 0.9, 0.32);
       for (const front of [true, false]) for (const sd of [-1, 1]) corner(Rt, spec, sd, front, { towerY: spec.ride + 0.3, innerX: 0.22, springColor: acc });
       break;
@@ -706,7 +805,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       const hw = 0.51;
       B.extrude('paint', main, [[-1.1, 0.02], [-1.12, 0.22], [-1.08, 0.46], [-0.9, 0.5], [0.38, 0.48], [0.9, 0.45], [1.08, 0.32], [1.12, 0.14], [1.08, 0.04]], 1.02, 0.05, 0, wells(0.05));
       B.extrude('paint', acc, [[-0.5, 0.36], [-0.5, 0.5], [0.4, 0.48], [0.4, 0.36]], 1.06, 0.02); // white door panels
-      B.extrude('glass', 0x24406e, [[-0.88, 0.49], [-0.54, 0.74], [0.02, 0.74], [0.46, 0.48]], 0.88, 0.02);
+      cabin([[-0.88, 0.49], [-0.54, 0.74], [0.02, 0.74], [0.46, 0.48]], 0.88, 0.02);
       B.extrude('paint', acc, [[-0.52, 0.72], [-0.5, 0.77], [0.0, 0.77], [0.03, 0.72]], 0.9, 0.02);
       B.box('matte', dark, 0.66, 0.06, 0.06, 0, 0.32, 1.17);                                // push bar
       for (const sd of [-1, 1]) {
@@ -730,8 +829,11 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
     case 'firetruck': {
       // tall cab-over body with wells, ladder, hose reels, compartments and beacons
       const hw = 0.6;
-      B.extrude('paint', main, [[-1.42, 0.0], [-1.44, 0.7], [0.45, 0.7], [0.5, 1.02], [1.28, 1.02], [1.36, 0.6], [1.38, 0.02]], 1.2, 0.05, 0, wells(0.05));
-      B.extrude('glass', 0x24406e, [[0.86, 0.66], [0.86, 0.96], [1.26, 0.96], [1.32, 0.66]], 1.14, 0.02); // windscreen band
+      B.extrude('paint', main, [[-1.42, 0.0], [-1.44, 0.7], [1.34, 0.7], [1.36, 0.6], [1.38, 0.02]], 1.2, 0.05, 0, wells(0.05));
+      // crew cab: clear glass all round under a red roof (the beacons sit on it)
+      cabin([[0.48, 0.7], [0.5, 0.98], [1.26, 0.98], [1.34, 0.7]], 1.16);
+      B.box('paint', main, 1.22, 0.05, 0.84, 0, 1.0, 0.88);
+      B.box('paint', main, 1.22, 0.3, 0.06, 0, 0.84, 0.47);                                   // cab back wall
       B.box('paint', acc, 1.22, 0.06, span[1] - span[0], 0, 0.36, (span[0] + span[1]) / 2);      // white stripe between the wheels
       for (const z of [-0.95, -0.55, -0.15, 0.25]) B.box('matte', 0x8b0000, 1.22, 0.36, 0.02, 0, 0.5, z); // compartment door seams
       for (const sd of [-1, 1]) {
@@ -740,8 +842,8 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
         B.box('light', lightR, 0.12, 0.12, 0.03, sd * 0.45, 0.3, -1.45);
       }
       // ladder on the roof: two rails + rungs
-      for (const sd of [-1, 1]) B.box('metal', 0xc0c4c8, 0.05, 0.05, 2.1, sd * 0.24, 0.8, -0.35);
-      for (let i = 0; i < 10; i++) B.box('metal', 0xc0c4c8, 0.48, 0.03, 0.03, 0, 0.8, -1.35 + i * 0.22);
+      for (const sd of [-1, 1]) B.box('metal', 0xc0c4c8, 0.05, 0.05, 1.8, sd * 0.24, 0.8, -0.5);
+      for (let i = 0; i < 9; i++) B.box('metal', 0xc0c4c8, 0.48, 0.03, 0.03, 0, 0.8, -1.35 + i * 0.2);
       B.box('metal', chrome, 1.0, 0.1, 0.08, 0, 0.12, 1.42);                                  // front bumper
       arches(hw + 0.04, 0.03, 0x111111, 'matte', WELL);
       addDecals(body, decalMaterial(number, 0xffd600, decalDark), hw + 0.05, 0.56, -0.35, 0.9, 0.26, span);
@@ -753,8 +855,8 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
     case 'buggy':
     default: {
       B.box('matte', dark, 0.62, 0.05, 2.05, 0, 0.03, 0); // chassis plate
-      B.extrude('paint', main, [[-0.75, 0.05], [-0.78, 0.24], [-0.45, 0.42], [-0.05, 0.46], [0.42, 0.32], [1.02, 0.12], [0.86, 0.05]], 0.72, 0.05);
-      B.extrude('glass', 0x24406e, [[-0.34, 0.39], [-0.3, 0.52], [-0.02, 0.52], [0.18, 0.39]], 0.5, 0.02);
+      B.extrude('paint', main, [[-0.75, 0.05], [-0.78, 0.24], [-0.45, 0.42], [-0.38, 0.37], [0.24, 0.35], [0.42, 0.32], [1.02, 0.12], [0.86, 0.05]], 0.72, 0.05);
+      cabin([[-0.38, 0.37], [-0.31, 0.56], [0.0, 0.56], [0.24, 0.35]], 0.5);
       B.box('paint', acc, 0.12, 0.012, 0.58, 0, 0.276, 0.72, Math.atan2(0.2, 0.6)); // nose stripe on the slope (0.42,0.32) -> (1.02,0.12)
       B.box('matte', dark, 0.7, 0.06, 0.16, 0, 0.1, 1.12); // front bumper (between the front wheels)
       // big rear wing with endplates

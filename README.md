@@ -52,7 +52,7 @@ After the race everyone returns to the lobby for the next one.
 
 **How it works:**
 
-- **Host as server:** the host's game runs the lobby: the player list, ride colours, chat relay and race start. Every player simulates their own car and sends its state about 20 times a second; the host relays it to everyone.
+- **Host as server:** the host's game runs the lobby: the player list, ride colors, chat relay and race start. Every player simulates their own car and sends its state about 20 times a second; the host relays it to everyone.
 - **What you see of other cars:** they're drawn ~100 ms in the past and interpolated, so they move smoothly. You bump into them, but only your own car reacts to the hit.
 - **Results:** finish times are shared, so every player sees the same results table.
 - **Pause:** pausing in a multiplayer race only covers your screen; the race keeps going.
@@ -157,12 +157,12 @@ The runner (`tests/run.js`) starts the game server and a local PeerJS broker on 
 | File | What it does |
 |---|---|
 | `src/main.js` | Game flow, menus (mouse and gamepad), race and lap logic, multiplayer races (remote-car interpolation), cameras, HUD and minimap |
-| `src/multiplayer.js` | Lobby: protocol, host-authoritative state, ride colours, chat, preset races, and the lobby screen |
+| `src/multiplayer.js` | Lobby: protocol, host-authoritative state, ride colors, chat, preset races, and the lobby screen |
 | `src/net.js` | Peer-to-peer transport (PeerJS): room codes, host/join, send/broadcast |
 | `src/physics.js` | Arcade vehicle model (fixed 120 Hz) and car-to-car collisions |
 | `src/tracks.js` | Track definitions and spline sampling, projecting a point onto the track, track meshes, outdoor scenery |
 | `src/scenery.js` | Themed scenery: room shell, furniture, plush toys, plants, workshop, winter and beach props |
-| `src/vehicles.js` | Vehicle specs and procedural models: rounded lathe tyres, spoked rims, exposed suspension with coil springs, race-number decals. Parts are merged per material with vertex colours, so a car is about 15 draw calls |
+| `src/vehicles.js` | Vehicle specs and procedural models: rounded lathe tyres, spoked rims, exposed suspension with coil springs, race-number decals. Parts are merged per material with vertex colors, so a car is about 15 draw calls |
 | `src/ai.js` | AI drivers |
 | `src/input.js` | Keyboard, Gamepad API and touch, merged into one control state plus menu events |
 | `src/effects.js` | Dust and smoke particles, skid marks (one instanced ring buffer), rain; WebAudio motor, impact, rain and thunder sounds |

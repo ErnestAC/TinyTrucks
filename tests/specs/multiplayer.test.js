@@ -1,6 +1,6 @@
 // Multiplayer end to end: three isolated players over a local PeerJS broker (offline, no STUN/TURN).
 module.exports = ({ test }) => {
-  test('lobby, ride recolouring, chat safety, presets, ready gating, race sync, results, leaving', async ({ openGame, mpQuery, assert, until, wait, noErrors }) => {
+  test('lobby, ride recoloring, chat safety, presets, ready gating, race sync, results, leaving', async ({ openGame, mpQuery, assert, until, wait, noErrors }) => {
     const mk = (name, car) => openGame({ viewport: { width: 400, height: 240 }, query: mpQuery(), storage: { mpName: name, car } });
     const A = await mk('Ana', 0), B = await mk('Bea', 0), C = await mk('<b>Cy</b>', 2);
     const P = [A, B, C];

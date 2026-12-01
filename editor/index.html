@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tiny Trucks · Model Editor</title>
+  <script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/three/addons/" } }</script>
+  <style>
+    :root { --bg: #12161f; --panel: #1b2130; --line: #2c3447; --ink: #e8ecf3; --dim: #93a0b8; --acc: #ffb300; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.4 system-ui, sans-serif; }
+    #app { display: grid; grid-template-columns: 330px 1fr; height: 100%; }
+    #side { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+    h1 { font-size: 16px; margin: 0; letter-spacing: 1px; } h1 span { color: var(--acc); }
+    h2 { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--dim); margin: 0 0 6px; }
+    select, input, button { font: inherit; color: var(--ink); background: #0f131b; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+    button { cursor: pointer; background: #243049; } button:hover { background: #2e3d5c; } button.on { background: var(--acc); color: #1a1200; border-color: var(--acc); }
+    button.primary { background: var(--acc); color: #1a1200; font-weight: bold; }
+    .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .grid3 { display: grid; grid-template-columns: 52px repeat(3, 1fr); gap: 4px; align-items: center; }
+    .grid3 input { width: 100%; padding: 3px 5px; }
+    #parts { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; }
+    #parts div { padding: 3px 8px; cursor: pointer; display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+    #parts div:hover { background: #222b3e; } #parts div.sel { background: #3a4a6c; }
+    #parts div.hid { opacity: .45; font-style: italic; } #parts div.mod::after { content: '●'; color: var(--acc); margin-left: auto; }
+    #parts .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; border: 1px solid #0006; }
+    #parts .tag { margin-left: auto; font-size: 10px; padding: 0 5px; border-radius: 8px; background: #2e3d5c; color: #9fd3ff; }
+    #parts div:has(.tag)::after { margin-left: 6px !important; }
+    #groups { border: 1px solid var(--line); border-radius: 6px; max-height: 140px; overflow-y: auto; }
+    #groups div { padding: 3px 4px 3px 8px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; }
+    #groups div:hover { background: #222b3e; } #groups div.sel { background: #3a4a6c; }
+    #groups button { padding: 0 6px; font-size: 11px; }
+    button:disabled { opacity: .4; cursor: default; }
+    #parts .grp { color: var(--dim); font-size: 11px; letter-spacing: 1px; cursor: default; background: #151a26; }
+    #view { position: relative; } #view canvas { display: block; width: 100%; height: 100%; }
+    #hint { position: absolute; left: 12px; bottom: 10px; color: var(--dim); font-size: 12px; pointer-events: none; }
+    #status { color: var(--dim); min-height: 1.4em; } #status.ok { color: #7dff9a; } #status.err { color: #ff6b6b; }
+    #gate { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; z-index: 5; }
+    #gate input { width: 240px; text-align: center; font-size: 16px; }
+    .muted { color: var(--dim); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div id="gate">
+    <h1>TINY<span>TRUCKS</span> · model editor</h1>
+    <div id="gate-msg" class="muted">Type the words to open the editor.</div>
+    <input id="gate-word" autocomplete="off" spellcheck="false" placeholder="…">
+    <a href="/" class="muted">back to the game</a>
+  </div>
+  <div id="app">
+    <aside id="side">
+      <h1>TINY<span>TRUCKS</span> · model editor</h1>
+      <div>
+        <h2>Model</h2>
+        <select id="model" style="width:100%"></select>
+      </div>
+      <div>
+        <h2>Parts <span class="muted">(click in the view or the list · Ctrl+click to pick several)</span></h2>
+        <div id="parts"></div>
+      </div>
+      <div id="groups-box">
+        <h2>Groups <span class="muted">(double-click to rename)</span></h2>
+        <div id="groups"></div>
+      </div>
+      <div id="sel-panel">
+        <h2>Selected part <span id="sel-name" class="muted"></span></h2>
+        <div class="row" style="margin-bottom:6px">
+          <button data-mode="translate" class="on" title="W">Move</button>
+          <button data-mode="rotate" title="E">Rotate</button>
+          <button data-mode="scale" title="R">Reshape</button>
+          <button id="space" title="Q: gizmo axes local / parent">Local</button>
+        </div>
+        <div class="grid3" id="trs">
+          <span>Position</span><input data-k="p0" type="number" step="0.01"><input data-k="p1" type="number" step="0.01"><input data-k="p2" type="number" step="0.01">
+          <span>Rotation°</span><input data-k="r0" type="number" step="1"><input data-k="r1" type="number" step="1"><input data-k="r2" type="number" step="1">
+          <span>Scale</span><input data-k="s0" type="number" step="0.01"><input data-k="s1" type="number" step="0.01"><input data-k="s2" type="number" step="0.01">
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label>Color <input id="color" type="color"></label>
+          <label><input id="hide" type="checkbox"> Hidden</label>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button id="reset" title="Back to how the code builds it">Reset part</button>
+          <button id="dup" title="Copy as a new part">Duplicate</button>
+          <button id="del" title="Delete">Delete / hide</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button id="group" title="Ctrl+G: make the selected parts one group">Group</button>
+          <button id="ungroup" title="Ctrl+Shift+G">Ungroup</button>
+          <span class="muted">Alt+click picks one part of a group</span>
+        </div>
+      </div>
+      <div>
+        <h2>Add a part</h2>
+        <div class="row">
+          <select id="add-shape"><option value="box">Box</option><option value="cyl">Cylinder</option><option value="sphere">Sphere</option></select>
+          <select id="add-kind"><option>paint</option><option>matte</option><option>metal</option><option>rubber</option><option>glass</option><option>clear</option><option>light</option></select>
+          <select id="add-list" title="Which group it moves with"></select>
+          <button id="add">Add</button>
+        </div>
+      </div>
+      <div>
+        <h2>Edits</h2>
+        <div class="row">
+          <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
+          <button id="revert" title="Drop every edit of this model">Revert model</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button id="save" class="primary">Save to game</button>
+          <button id="export">Download JSON</button>
+        </div>
+        <div id="status"></div>
+        <p class="muted">Saving writes <code>src/model-overrides.js</code>. Run <code>npm run build:web</code> to put it in the app, and commit that file to share your art. This editor only runs on the dev machine.</p>
+      </div>
+      <a href="/" class="muted">← back to the game</a>
+    </aside>
+    <main id="view"><div id="hint">Click: select · Ctrl+click: add/remove · Alt+click: one part of a group · Ctrl+G group · Drag: orbit · right-drag: pan · wheel: zoom · W/E/R move/rotate/reshape · F focus · Del delete/hide · Ctrl+Z/Y undo/redo</div></main>
+  </div>
+  <script type="module" src="./editor.js"></script>
+</body>
+</html>

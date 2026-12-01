@@ -55,9 +55,9 @@ module.exports = ({ test }) => {
     const page = await openGame({ storage: { car: 0, track: 0 } });
     const S = () => page.evaluate(() => ({ car: window.__game.S.carIdx, track: window.__game.S.trackIdx, row: window.__game.S.menuRow, mode: window.__game.S.mode }));
     await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowRight'); // past the paint row
     let s = await S();
-    assert.equal(s.car, 2); assert.equal(s.track, 1); assert.equal(s.row, 1);
+    assert.equal(s.car, 2); assert.equal(s.track, 1); assert.equal(s.row, 2);
     await page.keyboard.press('Enter');
     s = await S();
     assert.equal(s.mode, 'countdown');
@@ -70,7 +70,7 @@ module.exports = ({ test }) => {
       const press = (i) => { pad.buttons[i] = { pressed: true, value: 1 }; G.inputFrame(); pad.buttons[i] = { pressed: false, value: 0 }; G.inputFrame(); };
       press(15); press(15); press(14);                     // car 0 -> 1
       log.push(['car after →→←', S.carIdx]);
-      press(13); press(15);                                // track row, 0 -> 1
+      press(13); press(13); press(15);                     // past the paint row to the track row, 0 -> 1
       log.push(['track after ↓→', S.trackIdx]);
       pad.axes[0] = 1; for (let k = 0; k < 36; k++) G.inputFrame(); pad.axes[0] = 0; G.inputFrame(); // stick held right: auto-repeat
       log.push(['track after stick hold', S.trackIdx]);

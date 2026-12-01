@@ -123,7 +123,7 @@ export class SkidMarks {
 // Rain: streaks in a box that travels with the camera (wrapped, so it never runs out).
 // ---------------------------------------------------------------------------
 export class Rain {
-  /** opts: fall speed, streak length, wind, colour/opacity, sway (side-to-side drift, for snow). */
+  /** opts: fall speed, streak length, wind, color/opacity, sway (side-to-side drift, for snow). */
   constructor(scene, count = 1800, { fall = 38, len = 1.1, wind = { x: 4, z: 2 }, color = 0xb8c8dc, opacity = 0.45, sway = 0 } = {}) {
     this.n = count;
     this.fall = fall; this.len = len; this.sway = sway; this.t = 0;

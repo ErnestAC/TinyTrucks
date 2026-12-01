@@ -69,11 +69,12 @@
         <h2><span id="car-h">Vehicle</span> <span id="car-count" class="count"></span></h2>
         <div class="pick-main">
           <button type="button" id="car-prev" class="arrow" aria-label="Previous vehicle">&lsaquo;</button>
-          <div class="pick-view" id="car-view"><canvas id="car-thumb" width="300" height="180"></canvas></div>
+          <div class="pick-view" id="car-view"><canvas id="car-thumb" width="300" height="180"></canvas><button type="button" id="btn-view" class="view-btn" title="Fly around your ride (C / Y)">🔍 VIEW</button></div>
           <button type="button" id="car-next" class="arrow" aria-label="Next vehicle">&rsaquo;</button>
         </div>
         <div id="car-name" class="pick-name"></div>
         <div id="car-kind" class="pick-sub"></div>
+        <div id="car-paint" class="swatches" role="radiogroup" aria-label="Paint"></div>
         <div id="car-stats"></div>
       </section>
       <section class="picker" id="track-picker" aria-label="Track">
@@ -102,6 +103,7 @@
       <button type="button" id="btn-start" class="big focusable">START RACE</button>
       <button type="button" id="btn-mp" class="big alt focusable race-only">MULTIPLAYER</button>
     </div>
+    <a id="edit-link" href="editor/" hidden>✎ model editor</a>
     <div id="pad-status">🎮 No controller detected — press any button on your gamepad / joystick</div>
     <div class="help crawl-only" hidden>
       <span class="beta">BETA</span> Crawler mode is still being worked on. <b>Crawl:</b> drive through the numbered gates in order. Score = time + penalties (marker +5 s, reset +15 s, skipped gate +30 s).<br>
@@ -176,6 +178,16 @@
         <button type="button" id="mp-start" class="big">START RACE</button>
       </div>
       <div id="mp-hint" class="note"></div>
+    </div>
+  </div>
+
+  <!-- fly-around view of your ride -->
+  <div id="inspect" class="hidden">
+    <div class="insp-top"><div id="insp-name"></div><div id="insp-kind"></div></div>
+    <div class="insp-bottom">
+      <div id="insp-paint" class="swatches" role="radiogroup" aria-label="Paint"></div>
+      <div class="insp-hint">Drag to look around · scroll / pinch to zoom · ←/→ ↑/↓ or stick also work</div>
+      <button type="button" id="insp-back" class="big focusable">BACK</button>
     </div>
   </div>
 

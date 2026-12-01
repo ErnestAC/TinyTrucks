@@ -228,3 +228,26 @@ body.mp .sp-only { display: none !important; }
 .beta { display: inline-block; font-size: .62em; font-style: normal; font-weight: bold; letter-spacing: 1px; padding: 1px 6px; border-radius: 6px; background: #e53935; color: #fff; vertical-align: middle; line-height: 1.4; }
 .modes .mode .beta { margin-left: 4px; }
 .hud-beta { font-size: 11px; margin-bottom: 4px; opacity: .9; }
+
+/* paint swatches + fly-around view */
+.swatches { display: flex; gap: clamp(3px, .6vw, 6px); justify-content: center; flex-wrap: wrap; margin-top: clamp(1px, .5vh, 5px); }
+.swatch { width: clamp(14px, 2.6vh, 22px); height: clamp(14px, 2.6vh, 22px); border-radius: 50%; border: 2px solid #ffffff55; padding: 0; cursor: pointer; }
+.swatch.on { border-color: #fff; box-shadow: 0 0 0 2px #ffcc00; }
+.swatch.auto { background: conic-gradient(#e53935, #ffd600, #43a047, #1e88e5, #8e24aa, #e53935); }
+#car-paint.focused { outline: 3px solid #4fc3ff; outline-offset: 2px; border-radius: 12px; transform: none; }
+#menu .pick-view { position: relative; }
+.view-btn { position: absolute; right: 6px; bottom: 6px; font: inherit; font-size: clamp(10px, 1.7vh, 13px); font-weight: bold; letter-spacing: 1px; border: none; border-radius: 8px; padding: 3px 8px; background: #000a; color: #fff; cursor: pointer; }
+.view-btn:hover { background: #000d; }
+#inspect { position: fixed; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 14px 16px; text-shadow: 0 2px 4px #000c; }
+#inspect.hidden { display: none; }
+#inspect .insp-top { text-align: center; }
+#insp-name { font-size: clamp(20px, 4vh, 34px); font-weight: bold; }
+#insp-kind { opacity: .75; }
+#inspect .insp-bottom { display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: auto; }
+.insp-hint { font-size: 12px; opacity: .7; text-align: center; }
+#inspect .swatch { width: 26px; height: 26px; }
+#inspect #insp-back { min-width: 180px; padding: 8px 24px; font-size: 16px; }
+
+/* dev-machine-only link to the model editor */
+#edit-link { position: absolute; right: 12px; bottom: 8px; font-size: 12px; color: #93a0b8; text-decoration: none; opacity: .7; }
+#edit-link:hover { opacity: 1; text-decoration: underline; }

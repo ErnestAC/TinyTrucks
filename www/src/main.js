@@ -108,7 +108,12 @@ const S = {
   game: store.get('game', 'race') === 'crawl' ? 'crawl' : 'race',
   rigIdx: store.get('rig', 0), courseIdx: store.get('course', 0),
   crawl: null, crawlPilot: null, crawlCam: store.get('crawlcam', 0), ghost: null,
+  // chosen paint per game mode (null = the vehicle's own color)
+  paint: { race: store.get('paint', null), crawl: store.get('rigPaint', null) },
+  insp: { yaw: 0.8, pitch: 0.35, dist: 6, idle: 0 },
 };
+const PAINTS = [null, 0xe53935, 0xff6d00, 0xffd600, 0x43a047, 0x00bfa5, 0x1e88e5, 0x3949ab, 0x8e24aa, 0xec407a, 0xf5f5f5, 0x263238];
+const myPaint = () => S.paint[S.game] ?? undefined;
 S.carIdx = clamp(S.carIdx, 0, VEHICLES.length - 1);
 S.trackIdx = clamp(S.trackIdx, 0, TRACKS.length - 1);
 S.rigIdx = clamp(S.rigIdx, 0, CRAWLERS.length - 1);
@@ -144,7 +149,7 @@ function loadTrack(idx) {
 const ensureTrack = (idx) => { if (S.loadedKey !== 'r' + idx) loadTrack(idx); };
 /** The scene for the menu's current mode and selection. */
 const ensureScene = () => (S.game === 'crawl' ? ensureCourse(S.courseIdx) : ensureTrack(S.trackIdx));
-const showcase = () => (S.game === 'crawl' ? setupCrawlShowcase() : setupShowcase());
+const showcase = () => (S.game === 'crawl' ? setupCrawlShowcase() : setupShowcase(S.paint.race ?? undefined));
 
 function clearCars() {
   for (const c of S.cars) scene.remove(c.model.root);
@@ -193,8 +198,8 @@ function setupRace() {
     S.ais.push(new AIDriver(car, S.track, skill, (k + 0.5) / n));
   }
   const pSpec = VEHICLES[S.carIdx];
-  const player = new Car(pSpec, S.track, buildVehicle(pSpec), { name: 'You', isPlayer: true });
-  player.color = pSpec.color;
+  const player = new Car(pSpec, S.track, buildVehicle(pSpec, S.paint.race ?? undefined), { name: 'You', isPlayer: true });
+  player.color = S.paint.race ?? pSpec.color;
   S.cars.push(player);
   S.player = player;
   S.cars.forEach((c, k) => {
@@ -481,7 +486,7 @@ function updateRace(dt) {
   const locals = S.mpRace ? S.cars.filter((c) => !c.remote) : S.cars;
   const remotes = S.mpRace ? S.cars.filter((c) => c.remote) : null;
   const onHit = (a, b, str) => {
-    if (a === p || b === p) { sound.hit(str); input.rumble(Math.min(1, str / 12), 120); S.shake = Math.max(S.shake, str * 0.02); }
+    if (a === p || b === p) { sound.hit(str); input.rumble(Math.min(1, str / 12), 120); S.shake = Math.max(S.shake, Math.max(0, str - 5) * 0.008); }
   };
   while (acc >= STEP) {
     for (const c of locals) c.step(STEP);
@@ -494,9 +499,9 @@ function updateRace(dt) {
   for (const c of S.cars) {
     if (c.remote) { updateRemote(c, dt); emitEffects(c, dt); continue; }
     for (const e of c.events) {
-      if (e.type === 'hit' && c === p) { sound.hit(e.strength); input.rumble(Math.min(1, e.strength / 14), 140); S.shake = Math.max(S.shake, e.strength * 0.025); }
+      if (e.type === 'hit' && c === p) { sound.hit(e.strength); input.rumble(Math.min(1, e.strength / 14), 140); S.shake = Math.max(S.shake, Math.max(0, e.strength - 6) * 0.01); }
       if (e.type === 'land') {
-        if (c === p) { sound.hit(e.strength * 0.6); input.rumble(Math.min(1, e.strength / 16), 100); S.shake = Math.max(S.shake, e.strength * 0.012); }
+        if (c === p) { sound.hit(e.strength * 0.6); input.rumble(Math.min(1, e.strength / 16), 100); S.shake = Math.max(S.shake, Math.max(0, e.strength - 4) * 0.008); }
         burst(c, 14);
       }
     }
@@ -701,9 +706,8 @@ function insideCar(car, x, y, z, pad) {
  * Keep the camera out of other cars: chase cameras pull in towards the player when a car is in
  * the way; if the camera still ends up inside one (bumper cam in a crash), that car is hidden.
  */
-function cameraClearOfCars(p, lookFrom, chase) {
+function cameraClearOfCars(p, lookFrom, chase, dt = 0) {
   const others = S.cars.filter((c) => c !== p && c.model.root.parent && c.model.root.visible);
-  if (!others.length) return;
   if (chase) {
     const ax = lookFrom.x, ay = lookFrom.y, az = lookFrom.z, bx = camera.position.x, by = camera.position.y, bz = camera.position.z;
     // first blocked point along the line from the player to the camera (as a fraction), or 1
@@ -714,13 +718,20 @@ function cameraClearOfCars(p, lookFrom, chase) {
       }
       return 1;
     };
-    if (clear(0) < 1) {
-      // rise over the car in the way; only if that is blocked too, pull in towards the player
-      const lift = [0.8, 1.6, 2.4].find((l) => clear(l) === 1);
-      if (lift != null) camera.position.y = by + lift;
-      else { const t = Math.max(0.25, clear(2.4)); camera.position.set(ax + (bx - ax) * t, ay + (by + 2.4 - ay) * t, az + (bz - az) * t); }
+    // target: rise over the car in the way; only if that is blocked too, pull in towards the player
+    let lift = 0, pull = 1;
+    if (others.length && clear(0) < 1) {
+      lift = [0.8, 1.6, 2.4].find((l) => clear(l) === 1) ?? 2.4;
+      if (clear(lift) < 1) pull = Math.max(0.25, clear(lift));
     }
+    // ease towards it (rising quickly, settling back slowly) instead of snapping every frame
+    const kUp = 1 - Math.exp(-dt * 6), kDown = 1 - Math.exp(-dt * 1.5);
+    S.camLift += (lift - S.camLift) * (lift > S.camLift ? kUp : kDown);
+    S.camPull += (pull - S.camPull) * (pull < S.camPull ? kUp : kDown);
+    const t = S.camPull;
+    camera.position.set(ax + (bx - ax) * t, ay + (by + S.camLift - ay) * t, az + (bz - az) * t);
   }
+  if (!others.length) return;
   for (const c of others) if (insideCar(c, camera.position.x, camera.position.y, camera.position.z, 0.35)) { c.model.root.visible = false; S.camHidden.push(c); }
 }
 const lookV = new THREE.Vector3();
@@ -732,7 +743,9 @@ function updateCamera(dt) {
   // cars hidden last frame because the camera was inside them come back
   for (const c of S.camHidden || []) c.model.root.visible = true;
   S.camHidden = [];
-  if (S.mode === 'menu' || S.mode === 'mp') {
+  if (S.mode === 'inspect') {
+    fov = inspectCamera(p, dt);
+  } else if (S.mode === 'menu' || S.mode === 'mp') {
     S.orbit += dt * 0.25;
     const r = p.spec.body === 'monster' ? 7.5 : p.spec.top ? 6.5 : 6;
     camera.position.set(p.pos.x + Math.cos(S.orbit) * r, p.pos.y + 2.4, p.pos.z + Math.sin(S.orbit) * r);
@@ -760,9 +773,13 @@ function updateCamera(dt) {
         tmpV.z -= pr.tx * ex;
       }
       tmpV.y = Math.max(tmpV.y, pr.h + 1.2);
-      camera.position.lerp(tmpV, 1 - Math.exp(-dt * 10));
+      // the camera's own smoothed path, kept apart from the dodge-other-cars offset below so the
+      // two never feed back into each other (that made it shudder when bumped)
+      if (!S.camBase || S.camBaseKey !== `${S.raceId}|${mode}`) { S.camBase = camera.position.clone(); S.camBaseKey = `${S.raceId}|${mode}`; S.camLift = 0; S.camPull = 1; }
+      S.camBase.lerp(tmpV, 1 - Math.exp(-dt * 10));
+      camera.position.copy(S.camBase);
       lookV.set(p.pos.x + fx * 2.5, p.pos.y + 0.8 * big, p.pos.z + fz * 2.5);
-      cameraClearOfCars(p, tmpV.set(p.pos.x, p.pos.y + 0.8 * big, p.pos.z), true);
+      cameraClearOfCars(p, tmpV.set(p.pos.x, p.pos.y + 0.8 * big, p.pos.z), true, dt);
       camera.lookAt(lookV);
       fov = 64 + Math.min(14, p.speed * 0.35);
     } else if (mode === 2) {
@@ -780,9 +797,11 @@ function updateCamera(dt) {
       fov = clamp((2 * Math.atan(9 / dist) * 180) / Math.PI, 7, 60);
     }
     if (S.shake > 0.001) {
-      camera.position.x += (Math.random() - 0.5) * S.shake;
-      camera.position.y += (Math.random() - 0.5) * S.shake;
-      S.shake *= Math.exp(-dt * 8);
+      // a short smooth wobble on hard hits only (white-noise jitter was distracting)
+      const t = performance.now() / 1000, sh = Math.min(0.12, S.shake);
+      camera.position.x += Math.sin(t * 29) * sh * 0.5;
+      camera.position.y += Math.sin(t * 23 + 1.3) * sh * 0.5;
+      S.shake *= Math.exp(-dt * 10);
     }
   }
   // Portrait screens: widen the vertical FOV so the horizontal view stays usable
@@ -885,7 +904,7 @@ function updateHud(dt) {
 // ---------------------------------------------------------------------------
 // Menus
 // ---------------------------------------------------------------------------
-function makeThumbs(list = VEHICLES, build = (spec) => buildVehicle(spec), bigOf = (spec) => ({ monster: 1.35, crawler: 1.2, stadium: 1.12 }[spec.body] ?? 1)) {
+function makeThumbs(list = VEHICLES, build = (spec) => buildVehicle(spec), bigOf = (spec) => ({ monster: 1.35, crawler: 1.2, stadium: 1.12 }[spec.body] ?? 1), lookY = (spec, big) => 0.45 * big) {
   const W = 300, H = 180;
   const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   r.setSize(W, H);
@@ -903,7 +922,7 @@ function makeThumbs(list = VEHICLES, build = (spec) => buildVehicle(spec), bigOf
     m.root.rotation.y = 0.35;
     const big = bigOf(spec);
     cam.position.set(2.7 * big, 1.5 * big, 3.2 * big);
-    cam.lookAt(0, 0.45 * big, 0);
+    cam.lookAt(0, lookY(spec, big), 0);
     r.render(sc, cam);
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
@@ -970,6 +989,19 @@ function buildMenu() {
     });
   }
   $('btn-start').onclick = () => (S.game === 'crawl' ? startCrawl() : startRace());
+  $('btn-view').onclick = (e) => { e.stopPropagation(); sound.init(); openInspect(); };
+  $('btn-view').addEventListener('pointerdown', (e) => e.stopPropagation());
+  $('insp-back').onclick = () => closeInspect();
+  setupInspectPointer();
+  // model editor: only offered when the game runs on the dev machine, and only with the words
+  const devHost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && !native;
+  $('edit-link').hidden = !devHost;
+  $('edit-link').onclick = (e) => {
+    e.preventDefault();
+    const w = prompt('Enter the words to open the model editor');
+    if (w != null && w.trim().toLowerCase().replace(/[’`]/g, "'") === "let's edit") { sessionStorage.setItem('tt-edit', 'ok'); location.href = 'editor/'; }
+    else if (w != null) toast('Not quite', 1.2);
+  };
   $('btn-mp').onclick = () => openMultiplayer();
   for (const id of ['opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx', 'opt-ghost', 'opt-vol']) $(id).addEventListener('change', (e) => e.target.blur());
   $('opt-vol').value = String(sound.volume);
@@ -1006,8 +1038,8 @@ function selectTrack(i) {
 // The mode switch is drawn at the top but sits last in the focus order, so "up" from the
 // vehicle row wraps onto it.
 const menuRows = () => (S.game === 'crawl'
-  ? ['car', 'track', 'opt-ghost', 'opt-vol', 'opt-gfx', 'btn-start', 'mode']
-  : ['car', 'track', 'opt-laps', 'opt-ai', 'opt-diff', 'opt-vol', 'opt-gfx', 'btn-start', 'btn-mp', 'mode']);
+  ? ['car', 'paint', 'track', 'opt-ghost', 'opt-vol', 'opt-gfx', 'btn-start', 'mode']
+  : ['car', 'paint', 'track', 'opt-laps', 'opt-ai', 'opt-diff', 'opt-vol', 'opt-gfx', 'btn-start', 'btn-mp', 'mode']);
 
 /** Switch the menu between racing and crawling. */
 function setGame(g) {
@@ -1037,11 +1069,12 @@ function applyGameUI() {
 function refreshMenu() {
   document.querySelectorAll('#menu .focused').forEach((e) => e.classList.remove('focused'));
   const row = menuRows()[S.menuRow];
-  const el = row === 'car' ? $('car-picker') : row === 'track' ? $('track-picker') : row === 'mode' ? $('mode-row') : $(row);
+  const el = row === 'car' ? $('car-picker') : row === 'track' ? $('track-picker') : row === 'mode' ? $('mode-row') : row === 'paint' ? $('car-paint') : $(row);
+  drawSwatches();
   if (el && (input.lastDevice === 'keyboard' || input.lastDevice === 'gamepad')) el.classList.add('focused');
   if (S.game === 'crawl') { refreshCrawlMenu(); return; }
   const v = VEHICLES[S.carIdx], t = TRACKS[S.trackIdx];
-  drawThumb('car-thumb', menuThumbs[S.carIdx]);
+  drawThumb('car-thumb', paintedThumb(v, S.carIdx) || menuThumbs[S.carIdx]);
   drawThumb('track-thumb', trackThumbs[S.trackIdx]);
   $('car-name').textContent = v.name;
   $('car-kind').textContent = v.kind;
@@ -1065,13 +1098,14 @@ function menuEvent(ev) {
   else if (row === 'mode' && (dir || ev === 'confirm')) { sound.init(); setGame(crawl ? 'race' : 'crawl'); sound.beep(520, 0.05, 0.08); return; }
   else if (dir) {
     if (row === 'car') selectCar((crawl ? S.rigIdx : S.carIdx) + dir);
+    else if (row === 'paint') { const i = PAINTS.indexOf(S.paint[S.game] ?? null); setPaint(PAINTS[(i + dir + PAINTS.length) % PAINTS.length]); }
     else if (row === 'track') selectTrack((crawl ? S.courseIdx : S.trackIdx) + dir);
     else if (row.startsWith('opt')) {
       const sel = $(row);
       sel.selectedIndex = clamp(sel.selectedIndex + dir, 0, sel.options.length - 1);
       sel.dispatchEvent(new Event('change')); // controller changes apply like mouse/touch ones
     }
-  } else if (ev === 'confirm') { if (row === 'btn-mp') openMultiplayer(); else if (crawl) startCrawl(); else startRace(); return; }
+  } else if (ev === 'confirm') { if (row === 'btn-mp') openMultiplayer(); else if (row === 'car' || row === 'paint') openInspect(); else if (crawl) startCrawl(); else startRace(); return; }
   else return;
   sound.init();
   sound.beep(dir ? 520 : 440, 0.05, 0.08);
@@ -1114,6 +1148,8 @@ function handleEvents(events) {
       else { setVolume(S.volBeforeMute || 1); toast('🔊 Sound on', 1.2); }
       continue;
     }
+    if (S.mode === 'inspect') { inspectEvent(ev); continue; }
+    if (S.mode === 'menu' && ev === 'camera') { openInspect(); continue; }
     if (S.mode === 'menu') menuEvent(ev);
     else if ((S.mode === 'race' || S.mode === 'countdown') && !S.mpPaused) {
       if (ev === 'pause') {
@@ -1150,7 +1186,8 @@ document.addEventListener('visibilitychange', () => {
 if (native) {
   const App = native.Plugins?.App || native.registerPlugin?.('App');
   App?.addListener('backButton', () => {
-    if (S.mode === 'race' || S.mode === 'countdown') pauseGame();
+    if (S.mode === 'inspect') closeInspect();
+    else if (S.mode === 'race' || S.mode === 'countdown') pauseGame();
     else if (S.mode === 'paused') doAction('resume');
     else if (S.mode === 'results') S.mpRace ? mp?.returnToLobby() : goMenu();
     else if (S.mode === 'mp') mp?.lobby ? mp.leave() : goMenu();
@@ -1206,7 +1243,7 @@ function setupCrawlShowcase() {
   clearCars();
   removeGhost();
   const spec = CRAWLERS[S.rigIdx], c = S.track;
-  const rig = new Rig(spec, c, buildCrawler(spec));
+  const rig = new Rig(spec, c, buildCrawler(spec, { color: S.paint.crawl ?? undefined }));
   rig.place(c.start.x, c.start.z, c.start.yaw);
   for (let i = 0; i < 90; i++) rig.step(1 / 60);
   rig.syncModel();
@@ -1241,7 +1278,7 @@ function startCrawl() {
   S.mpRace = false;
   document.body.classList.remove('mp');
   const spec = CRAWLERS[S.rigIdx], c = S.track;
-  const model = buildCrawler(spec);
+  const model = buildCrawler(spec, { color: S.paint.crawl ?? undefined });
   S.crawl = new CrawlRun(c, spec, model);
   const rig = S.crawl.rig;
   scene.add(model.root);
@@ -1452,7 +1489,7 @@ function drawIncline(rig) {
 }
 
 /**
- * Shaded relief map of a course (menu thumbnail and HUD minimap): terrain colours lit from the
+ * Shaded relief map of a course (menu thumbnail and HUD minimap): terrain colors lit from the
  * north-west, the taped corridor, the trail and the gates.
  */
 function renderCourseMap(c, W, H, { pad = 6, numbers = false } = {}) {
@@ -1522,11 +1559,12 @@ function drawCrawlMap() {
 let rigThumbs = null, courseThumbs = null;
 function refreshCrawlMenu() {
   // framed by the rig's whole size; course maps are drawn the first time each course is shown
-  rigThumbs ||= makeThumbs(CRAWLERS, (spec) => buildCrawler(spec), (spec) => Math.max(spec.wheelbase + spec.wheelR * 2, spec.hullL, spec.top * 1.3, spec.track + spec.wheelW) / 2.35);
+  // framed on the whole rig, roof included
+  rigThumbs ||= makeThumbs(CRAWLERS, (spec) => buildCrawler(spec), (spec) => Math.max(spec.wheelbase + spec.wheelR * 2, spec.hullL, spec.top * 1.45, spec.track + spec.wheelW) / 2.3, (spec) => spec.top * 0.5);
   courseThumbs ||= [];
   courseThumbs[S.courseIdx] ||= renderCourseMap(getCourse(S.courseIdx), 300, 180, { numbers: true }).canvas;
   const v = CRAWLERS[S.rigIdx], t = COURSES[S.courseIdx];
-  drawThumb('car-thumb', rigThumbs[S.rigIdx]);
+  drawThumb('car-thumb', paintedThumb(v, S.rigIdx) || rigThumbs[S.rigIdx]);
   drawThumb('track-thumb', courseThumbs[S.courseIdx]);
   $('car-name').textContent = v.name;
   $('car-kind').textContent = v.kind;
@@ -1538,6 +1576,130 @@ function refreshCrawlMenu() {
   $('track-best').textContent = best ? `Your best score here: ${fmt(best)}` : `${t.gates.length} gates · ${'★'.repeat(t.difficulty)}${'☆'.repeat(3 - t.difficulty)}`;
   $('car-stats').innerHTML = Object.entries(crawlerStats(v)).map(([k, x]) =>
     `<div class="stat">${k}<div class="bar"><i style="width:${Math.round(clamp(x, 0.05, 1) * 100)}%"></i></div></div>`).join('');
+}
+
+// ---------------------------------------------------------------------------
+// Paint and the fly-around view of your ride
+// ---------------------------------------------------------------------------
+const RIG_BIG = (spec) => Math.max(spec.wheelbase + spec.wheelR * 2, spec.hullL, spec.top * 1.45, spec.track + spec.wheelW) / 2.3;
+const RIG_LOOK = (spec) => spec.top * 0.5;
+const hexCss = (c) => '#' + new THREE.Color(c).getHexString();
+
+/** Swatch rows in the menu and in the fly-around view. */
+function drawSwatches() {
+  const cur = S.paint[S.game] ?? null;
+  for (const id of ['car-paint', 'insp-paint']) {
+    const box = $(id);
+    if (box.children.length !== PAINTS.length) {
+      box.replaceChildren(...PAINTS.map((c) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'swatch' + (c == null ? ' auto' : '');
+        if (c != null) b.style.background = hexCss(c);
+        b.title = c == null ? 'Original colors' : 'Paint';
+        b.setAttribute('role', 'radio');
+        b.onclick = (e) => { e.stopPropagation(); sound.init(); setPaint(c); };
+        b.addEventListener('pointerdown', (e) => e.stopPropagation());
+        return b;
+      }));
+    }
+    [...box.children].forEach((b, i) => { const on = PAINTS[i] === cur; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+  }
+}
+
+/** Repaint the player's ride for the current mode (null = its own colors). */
+function setPaint(c) {
+  S.paint[S.game] = c;
+  store.set(S.game === 'crawl' ? 'rigPaint' : 'paint', c);
+  if (S.mode === 'menu' || S.mode === 'inspect') showcase();
+  sound.beep(600, 0.04, 0.06);
+  if (S.mode === 'menu') refreshMenu(); else drawSwatches();
+}
+
+/** Menu thumbnail of the selected ride in the chosen paint (rendered once per color). */
+const paintThumbs = new Map();
+function paintedThumb(spec, idx) {
+  const c = S.paint[S.game];
+  if (c == null) return null;
+  const key = `${S.game}|${idx}|${c}`;
+  if (!paintThumbs.has(key)) {
+    paintThumbs.set(key, S.game === 'crawl'
+      ? makeThumbs([spec], (sp) => buildCrawler(sp, { color: c }), RIG_BIG, RIG_LOOK)[0]
+      : makeThumbs([spec], (sp) => buildVehicle(sp, c))[0]);
+  }
+  return paintThumbs.get(key);
+}
+
+function openInspect() {
+  if (S.mode !== 'menu' || !S.player) return;
+  const p = S.player, size = p.spec.hullL || (p.spec.wheelbase + p.spec.wheelR * 2 + 0.6);
+  Object.assign(S.insp, { yaw: -p.yaw + Math.PI / 2 + 0.7, pitch: 0.32, dist: size * 1.9 + 1.2, idle: 0 });
+  S.mode = 'inspect';
+  showScreen(null);
+  $('inspect').classList.remove('hidden');
+  const v = p.spec;
+  $('insp-name').textContent = v.name;
+  $('insp-kind').textContent = v.kind;
+  drawSwatches();
+}
+function closeInspect() {
+  if (S.mode !== 'inspect') return;
+  S.mode = 'menu';
+  $('inspect').classList.add('hidden');
+  showScreen('menu');
+  refreshMenu();
+}
+function inspectEvent(ev) {
+  if (ev === 'back' || ev === 'pause' || ev === 'camera' || ev === 'confirm') closeInspect();
+}
+
+/** Orbit camera for the fly-around: stick/keys/drag turn it, triggers/wheel/pinch zoom. */
+function inspectCamera(p, dt) {
+  const I = S.insp;
+  const turn = input.steer, zoom = input.brake - input.throttle;
+  if (Math.abs(turn) > 0.05 || Math.abs(zoom) > 0.05) I.idle = 0;
+  I.yaw -= turn * dt * 1.8;
+  I.dist *= Math.exp(zoom * dt * 1.4);
+  I.idle += dt;
+  if (I.idle > 2.5) I.yaw += dt * 0.35 * Math.min(1, (I.idle - 2.5) / 1.5);   // drifts round on its own
+  const size = p.spec.hullL || (p.spec.wheelbase + p.spec.wheelR * 2 + 0.6);
+  I.dist = clamp(I.dist, size * 0.75 + 0.8, size * 4 + 4);
+  I.pitch = clamp(I.pitch, -0.08, 1.3);
+  const look = tmpV.copy(p.pos);
+  look.y += p.spec.top ? 0.25 : p.spec.ride + 0.3;
+  const cp = Math.cos(I.pitch);
+  camera.position.set(look.x + Math.cos(I.yaw) * cp * I.dist, look.y + Math.sin(I.pitch) * I.dist, look.z + Math.sin(I.yaw) * cp * I.dist);
+  const ground = S.track.isCourse ? S.track.height(camera.position.x, camera.position.z) : S.track.project(camera.position.x, camera.position.z, p.hint).h;
+  camera.position.y = Math.max(camera.position.y, ground + 0.25);
+  camera.lookAt(look);
+  return 42;
+}
+
+function setupInspectPointer() {
+  const cv = $('game'), pts = new Map();
+  let pinch = 0;
+  cv.addEventListener('pointerdown', (e) => {
+    if (S.mode !== 'inspect') return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    cv.setPointerCapture?.(e.pointerId);
+    S.insp.idle = 0;
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (S.mode !== 'inspect' || !pts.has(e.pointerId)) return;
+    const prev = pts.get(e.pointerId), dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    S.insp.idle = 0;
+    if (pts.size === 1) { S.insp.yaw += dx * 0.008; S.insp.pitch += dy * 0.006; }
+    else if (pts.size === 2) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch) S.insp.dist *= pinch / d;
+      pinch = d;
+    }
+  });
+  const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = 0; };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', (e) => { if (S.mode !== 'inspect') return; e.preventDefault(); S.insp.dist *= Math.exp(e.deltaY * 0.0012); S.insp.idle = 0; }, { passive: false });
 }
 
 // ---------------------------------------------------------------------------
@@ -1582,7 +1744,7 @@ function frame(now) {
     if (S.mode !== 'results') updateHud(dt);
     const p = S.player;
     sound.engine(p.forwardSpeed, p.spec.maxSpeed, S.mode === 'countdown' ? input.throttle : p.controls.throttle, p.slip, p.surface, S.mode !== 'results');
-  } else if ((S.mode === 'menu' || S.mode === 'mp') && S.player) {
+  } else if ((S.mode === 'menu' || S.mode === 'mp' || S.mode === 'inspect') && S.player) {
     S.player.syncModel(dt);
   }
   updateCamera(dt);

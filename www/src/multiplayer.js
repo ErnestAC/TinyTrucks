@@ -1,6 +1,6 @@
 // Multiplayer lobby + race coordination on top of net.js.
 //
-// The host's game is authoritative for the lobby: player list, ride colours, the chosen preset
+// The host's game is authoritative for the lobby: player list, ride colors, the chosen preset
 // race, chat relay and starting races. During a race every player simulates their own car and
 // sends its state ~20x/s; the host relays states to everyone else. Remote text (names, chat) is
 // only ever rendered with textContent.
@@ -10,7 +10,7 @@ import { Net, PROTOCOL, normalizeCode } from './net.js';
 const MAX_PLAYERS = 8;
 const LAP_PRESETS = [3, 4, 5];
 const NUMBERS = [7, 3, 12, 21, 44, 88, 9, 16];
-// Alternate paint for duplicate rides (first player on a ride keeps its stock colour)
+// Alternate paint for duplicate rides (first player on a ride keeps its stock color)
 const RIDE_COLORS = [0xff1744, 0x2979ff, 0x00e676, 0xffea00, 0xd500f9, 0x00e5ff, 0xff9100, 0xf5f5f5, 0x8d6e63, 0x263238];
 const STATE_HZ = 20;
 const CHAT_LIMIT = 200, CHAT_HISTORY = 40;

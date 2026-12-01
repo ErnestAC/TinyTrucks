@@ -193,12 +193,17 @@ export const TRACKS = [
 ];
 
 // ---------------------------------------------------------------------------
+// How much each layout is stretched (measured: AI lap times on the original layouts)
+const LAP_SCALE = { backyard: 1.2, dustbowl: 1.08, bedroom: 1.3, playroom: 1.2, kitchen: 1.35, garage: 1.12, rooftop: 1.12, bathroom: 1.21, saltflats: 1.12, autumn: 1.13 };
+
 export class Track {
   constructor(def) {
     this.def = def;
     this.half = def.width / 2;
     this.wall = this.half + def.verge;
-    const pts = def.points.map((p) => new THREE.Vector3(p[0], p[2] || 0, p[1]));
+    // layouts are drawn small and scaled up so every lap is about 26 s (a 3-lap race ~75-85 s)
+    const k = LAP_SCALE[def.id] ?? 1;
+    const pts = def.points.map((p) => new THREE.Vector3(p[0] * k, p[2] || 0, p[1] * k));
     const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
     const len = curve.getLength();
     const N = Math.round(len / 0.8);
@@ -824,7 +829,8 @@ export class Track {
       // props: soda cans, book stacks, toy blocks
       const cans = [], books = [], blocks = [];
       this._scatter(R, 10, 5, 10, (x, z) => cans.push({ x, y: 3, z, color: [0xd32f2f, 0x1e88e5, 0x43a047][Math.floor(R() * 3)] }));
-      this._scatter(R, 14, 6, 10, (x, z) => {
+      // book stacks are up to ~9 x 12 and turned, so they need more clearance than their centre
+      this._scatter(R, 14, 8.5, 10, (x, z) => {
         let y = 0;
         const n = 2 + Math.floor(R() * 4);
         const ry = R() * 3;

@@ -132,14 +132,14 @@ export const TEX = {
     blotches(g, s, r, 'rgba(255,255,255,0.05)', 10, 40, 100);
   }),
   playmat: () => canvasTex('playmat', 512, (g, s, r) => {
-    // interlocking foam puzzle tiles in 4 colours
+    // interlocking foam puzzle tiles in 4 colors
     const cols = ['#e94b4b', '#f2c230', '#3d8ee0', '#4cbf5a'];
     const n = 2, t = s / n;
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       g.fillStyle = cols[(x + y * 2) % 4];
       g.fillRect(x * t, y * t, t, t);
     }
-    // jigsaw knobs: a circle of the neighbour's colour on each shared edge
+    // jigsaw knobs: a circle of the neighbour's color on each shared edge
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       g.fillStyle = cols[(x + y * 2) % 4];
       g.beginPath(); g.arc((x + 1) * t, y * t + t / 2, t * 0.12, 0, Math.PI * 2); g.fill();

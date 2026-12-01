@@ -833,7 +833,7 @@ Object.assign(SCENERY, {
   toystore(t, group, R) {
     roomShell(t, group, { color: 0xf4f6f8 });
     const place = placer(t, R);
-    // shelving units around the edge, stacked with colourful boxes
+    // shelving units around the edge, stacked with colorful boxes
     const frames = [], boxes = [];
     const shelf = (x, z, ry, len) => {
       frames.push({ x, y: 12, z, sx: len, sy: 24, sz: 5, ry, color: 0xb0bec5 });

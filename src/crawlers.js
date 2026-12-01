@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PartList, makeWheel, decalMaterial } from './vehicles.js';
+import { PartList, makeWheel, decalMaterial, MODEL_EDIT } from './vehicles.js';
 
 // ---------------------------------------------------------------------------
 // Crawler rigs (crawler mode only). Physics fields:
@@ -23,7 +23,7 @@ export const CRAWLERS = [
     color: 0xe53935, accent: 0xffffff, rim: 0xe0e0e0, rimStyle: 'five', knobby: true,
     wheelR: 0.52, wheelW: 0.34, wheelbase: 1.5, track: 1.34, droop: 0.26, bump: 0.14,
     comY: 0.48, mass: 0.95, maxSpeed: 4.6, motor: 1.45, grip: 1.12, steer: 0.6, rearSteer: 0.8,
-    hullW: 0.5, hullL: 2.0, belly: 0.36, top: 1.08,
+    hullW: 1.0, hullL: 2.6, belly: 0.36, top: 1.8,
   },
   {
     id: 'pebble', name: 'Pebble', kind: 'Mini Crawler', body: 'mini',
@@ -103,6 +103,7 @@ const mat = (color, kind = 'matte') => {
  * opts.ghost: draw everything in one translucent material (best-run ghost).
  */
 export function buildCrawler(spec, opts = {}) {
+  MODEL_EDIT.model = spec.id;
   const root = new THREE.Group();
   const B = new PartList();
   const R = spec.wheelR, main = opts.color ?? spec.color, acc = spec.accent;
@@ -408,39 +409,38 @@ export function buildCrawler(spec, opts = {}) {
       break;
     }
     case 'comp': {
-      // comp crawler: a low tube chassis under a narrow lexan body (nose, cab with tinted windows,
-      // sloping tail), with a dark roll cage over the cab. The body stays inside the tyres' sweep.
-      const y0 = spec.belly + 0.05, HW = 0.2;
-      const tube = (a, b, c = 0x2b2d31, r = 0.024) => B.beam('matte', c, new V3(...a), new V3(...b), r, 8);
-      both((s) => tube([s * 0.13, y0, 0.55], [s * 0.13, y0, -0.55]));                  // lower rails
-      for (const z of [0.55, -0.55]) tube([-0.13, y0, z], [0.13, y0, z]);
-      B.box('metal', 0xb8bec4, 0.3, 0.025, 1.12, 0, spec.belly + 0.012, 0);             // flat skid
-      for (const z of [0.58, -0.58]) B.box('metal', 0xb8bec4, 0.3, 0.2, 0.02, 0, y0 + 0.08, z); // bumper plates
-      B.box('matte', 0x2b2d31, 0.22, 0.11, 0.34, 0, spec.belly + 0.1, -0.15);          // battery, low and back
-      B.cyl('metal', 0xb0b8c0, 0.065, 0.2, 0, spec.belly + 0.14, 0.24, 'z', 12);       // motor + transmission
-      B.box('metal', 0x7a8087, 0.14, 0.16, 0.15, 0, spec.belly + 0.14, 0.06);
-      // body: nose wedge -> windscreen -> roof -> sloping tail
-      const yb = y0 + 0.02;
-      B.extrude('paint', main, [[-0.92, yb], [-0.92, 0.7], [-0.55, 0.8], [-0.52, 0.82], [0.4, 0.84], [0.42, 0.86], [0.96, 0.62], [1.0, 0.55], [1.0, yb]], HW * 2, 0.05);
-      greenhouse({ z0: -0.5, zr0: -0.36, zr1: 0.2, z1: 0.42, belt: 0.84, roof: 1.02, w: HW * 2 - 0.02, seats: 1 });
-      B.box('paint', 0xffffff, 0.12, 0.012, 0.56, 0, 1.03, -0.08);                       // roof stripe
-      B.stripe('paint', 0xffffff, 0.12, [0.42, 0.86], [0.96, 0.62], 0.052);               // bonnet stripe
+      // Ultra4-style rock racer: angular full-width body over flared wells, black bonnet, a
+      // see-through cab inside an outside roll cage, spare tyre standing behind the cab, light pods
+      ladder();
+      const yb = 1.1, belt = 1.34, roof = 1.72, W = 1.0;
+      const hw = shell([[-1.28, yb], [-1.28, 1.3], [-1.1, belt], [0.46, belt], [0.6, belt + 0.02], [1.16, 1.26], [1.28, 1.16], [1.28, yb]], W, { flare: 0.07 });
+      B.extrude('paint', 0x151515, [[0.47, belt - 0.005], [0.6, belt + 0.025], [1.16, 1.265], [1.2, 1.24], [0.47, belt - 0.03]], W - 0.02, 0.035);   // black bonnet
+      greenhouse({ z0: -0.55, zr0: -0.45, zr1: 0.16, z1: 0.46, belt, roof, w: W - 0.1, pillars: [-0.12] });
+      // outside cage: roof hoop down to the front bumper and back to the tail
+      const cg = (a, b) => B.beam('matte', 0x1d1f22, new V3(...a), new V3(...b), 0.03, 8);
       both((s) => {
-        B.box('paint', 0xffffff, 0.006, 0.05, 1.5, s * (HW + 0.002), y0 + 0.2, 0.02);      // side stripe
-        lamp(s * 0.1, 0.6, 1.005, 0.035);
-        B.box('light', lightR, 0.04, 0.05, 0.02, s * 0.12, 0.68, -0.925);
+        cg([s * 0.48, roof + 0.05, 0.16], [s * 0.48, roof + 0.05, -0.46]);
+        cg([s * 0.48, roof + 0.05, 0.16], [s * 0.44, 1.16, 1.2]);
+        cg([s * 0.48, roof + 0.05, -0.46], [s * 0.44, 1.3, -1.2]);
+        lamp(s * 0.3, roof + 0.13, 0.22, 0.055);
       });
-      grille(0.12, 0.07, 0.5, 1.005, 4);
-      // roll cage over the cab
-      const cg = (a, b) => tube(a, b, 0x1d1f22, 0.02);
-      both((s) => {
-        cg([s * (HW + 0.02), y0 + 0.3, 0.3], [s * (HW + 0.02), 1.08, 0.18]);
-        cg([s * (HW + 0.02), 1.08, 0.18], [s * (HW + 0.02), 1.08, -0.36]);
-        cg([s * (HW + 0.02), 1.08, -0.36], [s * (HW + 0.02), y0 + 0.3, -0.62]);
-      });
-      cg([-(HW + 0.02), 1.08, 0.18], [HW + 0.02, 1.08, 0.18]);
-      cg([-(HW + 0.02), 1.08, -0.36], [HW + 0.02, 1.08, -0.36]);
-      numberOn(4, HW + 0.01, y0 + 0.36, -0.12, 0.3, 0.12, 0xffffff);
+      cg([-0.48, roof + 0.05, 0.16], [0.48, roof + 0.05, 0.16]);
+      cg([-0.48, roof + 0.05, -0.46], [0.48, roof + 0.05, -0.46]);
+      // spare standing behind the cab, tail lights, exhaust
+      B.add('rubber', new THREE.TorusGeometry(R * 0.62, R * 0.24, 10, 20), 0x1c1c1c, [0, belt + R * 0.62, -0.86], [0, 0, 0]);
+      B.cyl('metal', spec.rim, R * 0.4, 0.12, 0, belt + R * 0.62, -0.86, 'z', 14);
+      both((s) => B.box('light', lightR, 0.1, 0.05, 0.03, s * 0.36, 1.25, -1.33));
+      B.beam('metal', 0xb0b8c0, new V3(-0.3, 1.12, -1.1), new V3(-0.32, 1.2, -1.36), 0.03, 8);
+      // nose: grille slot, lamps, stinger bumper
+      grille(0.36, 0.07, 1.2, 1.335, 6);
+      both((s) => lamp(s * 0.36, 1.21, 1.335, 0.045));
+      tubeBumper(0.8, frameY + 0.04, 1.32, 1, { winch: true });
+      B.beam('matte', dark, new V3(0, frameY + 0.18, 1.3), new V3(0, 1.1, 1.5), 0.03, 8);    // stinger
+      tubeBumper(0.8, frameY + 0.04, -1.32, -1);
+      // white stripe, number board, sliders
+      both((s) => B.box('paint', 0xffffff, 0.006, 0.05, 2.3, s * (hw + 0.003), yb + 0.1, 0));
+      numberOn(4, hw, (yb + belt) / 2 + 0.02, -0.05, 0.36, 0.14, 0xffffff);
+      sliders(hw - 0.02, yb - 0.04, -0.3, 0.3);
       break;
     }
     case 'scout': {
@@ -457,21 +457,22 @@ export function buildCrawler(spec, opts = {}) {
       });
       B.box('matte', 0x2a2a2a, W - 0.06, 0.012, 1.36, 0, floor + 0.006, -0.3);
       for (const x of [0.22, -0.22]) { B.box('matte', 0x202020, 0.3, 0.08, 0.3, x, floor + 0.05, -0.36); B.box('matte', 0x202020, 0.3, 0.36, 0.07, x, floor + 0.22, -0.54); }
-      B.box('matte', 0x222222, W - 0.1, 0.08, 0.06, 0, top - 0.02, 0.36);                 // dash
-      B.beam('matte', 0x222222, new V3(0.22, top - 0.02, 0.34), new V3(0.22, top + 0.1, 0.18), 0.012, 6);
-      B.add('matte', new THREE.TorusGeometry(0.09, 0.012, 6, 16), 0x222222, [0.22, top + 0.1, 0.18], [0.6, 0, 0]);
-      // low windscreen (clear) in a chrome frame
-      B.box('metal', chrome, W - 0.04, 0.03, 0.03, 0, top + 0.24, 0.42);
-      both((s) => B.box('metal', chrome, 0.03, 0.24, 0.03, s * (W / 2 - 0.03), top + 0.12, 0.42));
-      B.box('clear', tint, W - 0.1, 0.22, 0.01, 0, top + 0.12, 0.42);
+      B.box('matte', 0x222222, W - 0.16, 0.08, 0.06, 0, top - 0.04, 0.22);                // dash, just behind the cowl
+      B.beam('matte', 0x222222, new V3(0.22, top - 0.04, 0.2), new V3(0.22, top + 0.06, 0.06), 0.012, 6);
+      B.add('matte', new THREE.TorusGeometry(0.09, 0.012, 6, 16), 0x222222, [0.22, top + 0.06, 0.06], [0.6, 0, 0]);
+      // low windscreen (clear) in a chrome frame, standing behind the hood's rounded edge
+      const wsZ = 0.27, wsY = top + 0.09;
+      B.box('metal', chrome, W - 0.14, 0.03, 0.03, 0, wsY + 0.25, wsZ);
+      both((s) => B.box('metal', chrome, 0.03, 0.28, 0.03, s * (W / 2 - 0.08), wsY + 0.12, wsZ));
+      B.box('clear', tint, W - 0.18, 0.24, 0.01, 0, wsY + 0.12, wsZ);
       // roll bar behind the seats
       const bar = (a, b) => B.beam('metal', chrome, new V3(...a), new V3(...b), 0.03, 10);
       both((s) => { bar([s * 0.42, top, -0.66], [s * 0.36, 1.82, -0.7]); bar([s * 0.36, 1.82, -0.7], [s * 0.3, top, -1.05]); });
       bar([-0.36, 1.82, -0.7], [0.36, 1.82, -0.7]);
-      // nose: spare tyre, lamps on stalks
-      B.add('rubber', new THREE.TorusGeometry(0.2, 0.08, 8, 18), 0x1c1c1c, [0, 1.36, 0.86], [Math.PI / 2 - 0.3, 0, 0]);
-      B.cyl('metal', spec.rim, 0.12, 0.06, 0, 1.36, 0.86, 'y', 12);
-      both((s) => { B.beam('metal', chrome, new V3(s * 0.3, 1.3, 1.02), new V3(s * 0.3, 1.46, 1.02), 0.015, 6); B.cyl('metal', chrome, 0.075, 0.08, s * 0.3, 1.5, 1.02, 'z', 16); B.cyl('light', lightW, 0.06, 0.02, s * 0.3, 1.5, 1.065, 'z', 16); });
+      // nose: spare tyre lying on the hood, round lamps set low in the front corners
+      B.add('rubber', new THREE.TorusGeometry(0.2, 0.08, 8, 18), 0x1c1c1c, [0, 1.47, 0.78], [Math.PI / 2 + 0.06, 0, 0]);
+      B.cyl('metal', spec.rim, 0.12, 0.06, 0, 1.47, 0.78, 'y', 12);
+      both((s) => lamp(s * 0.32, 1.08, 1.6, 0.065));
       // tail: exposed engine, air filters, twin exhausts, small tail lamps
       B.box('metal', 0x8a9096, 0.5, 0.22, 0.34, 0, top - 0.02, -1.24);
       for (const x of [-0.14, 0.14]) B.cyl('metal', chrome, 0.07, 0.08, x, top + 0.13, -1.2, 'y', 12);
