@@ -1,6 +1,6 @@
 {
   "name": "tiny-trucks",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "3D radio-controlled car racing \u2014 web and Android",
   "scripts": {
