@@ -41,6 +41,9 @@ export class Car {
     this.mass = spec.mass ?? (spec.body === 'monster' ? 1.8 : spec.body === 'sct' ? 1.3 : 1);
     this.radius = Math.max(spec.wheelbase, spec.track) * 0.62 + 0.2;
     this.halfWidth = spec.track / 2 + spec.wheelW / 2;
+    // solid footprint for collisions: bumper to bumper, tyre to tyre
+    this.halfLen = spec.wheelbase / 2 + spec.wheelR * 0.9 + 0.15;
+    this.inertia = (this.mass * ((this.halfLen * 2) ** 2 + (this.halfWidth * 2) ** 2)) / 12;
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
     this.controls = { steer: 0, throttle: 0, brake: 0, handbrake: false };
@@ -256,7 +259,12 @@ export class Car {
 
   _walls(p) {
     const tr = this.track;
-    const limit = tr.wall - this.halfWidth;
+    // how far the car's footprint reaches across the track at its current angle (a car angled
+    // into the barrier puts its nose there first)
+    const nxL = -p.tz, nzL = p.tx;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const reach = this.halfLen * Math.abs(fx * nxL + fz * nzL) + this.halfWidth * Math.abs(-fz * nxL + fx * nzL);
+    const limit = tr.wall - reach;
     if (Math.abs(p.lat) <= limit) return;
     const side = Math.sign(p.lat);
     const nx = -p.tz * side, nz = p.tx * side; // outward normal
@@ -337,34 +345,66 @@ export class Car {
   }
 }
 
+// Corners of a car's footprint (x, z pairs), and its forward / right axes
+function footprint(c) {
+  const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), rx = -fz, rz = fx;
+  const L = c.halfLen, W = c.halfWidth, out = [];
+  for (const [l, w] of [[1, 1], [1, -1], [-1, -1], [-1, 1]]) out.push([c.pos.x + fx * L * l + rx * W * w, c.pos.z + fz * L * l + rz * W * w]);
+  return { pts: out, axes: [[fx, fz], [rx, rz]] };
+}
+const inside = (c, x, z) => {
+  const dx = x - c.pos.x, dz = z - c.pos.z, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+  return Math.abs(dx * fx + dz * fz) <= c.halfLen && Math.abs(-dx * fz + dz * fx) <= c.halfWidth;
+};
+
 /**
- * Resolve one pair of overlapping cars with mass-weighted impulses.
+ * Resolve one pair of overlapping cars as solid boxes: separating-axis test on the two
+ * footprints, push apart along the axis of least overlap, then an impulse at the contact
+ * point, so a hit on a corner or a door also spins the car.
  * With `onlyA` (multiplayer: b is another player's car, simulated on their device) only `a` reacts.
  */
 function collidePair(a, b, onHit, onlyA = false) {
   if (Math.abs(a.pos.y - b.pos.y) > 1.4) return;
   const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
-  const r = a.radius + b.radius;
-  const d2 = dx * dx + dz * dz;
-  if (d2 >= r * r || d2 < 1e-6) return;
-  const d = Math.sqrt(d2);
-  const nx = dx / d, nz = dz / d;
-  const pen = r - d;
+  const reach = Math.hypot(a.halfLen, a.halfWidth) + Math.hypot(b.halfLen, b.halfWidth);
+  if (dx * dx + dz * dz >= reach * reach) return;
+  const A = footprint(a), B = footprint(b);
+  let pen = Infinity, nx = 0, nz = 0;
+  for (const [ax, az] of [...A.axes, ...B.axes]) {
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (const [x, z] of A.pts) { const d = x * ax + z * az; a0 = Math.min(a0, d); a1 = Math.max(a1, d); }
+    for (const [x, z] of B.pts) { const d = x * ax + z * az; b0 = Math.min(b0, d); b1 = Math.max(b1, d); }
+    const o = Math.min(a1, b1) - Math.max(a0, b0);
+    if (o <= 0) return;                                   // a separating axis: no contact
+    if (o < pen) { pen = o; nx = ax; nz = az; }
+  }
+  if (nx * dx + nz * dz < 0) { nx = -nx; nz = -nz; }        // normal points from a to b
+  // contact point: corners of one car inside the other (else the midpoint)
+  let cx = 0, cz = 0, n = 0;
+  for (const [x, z] of B.pts) if (inside(a, x, z)) { cx += x; cz += z; n++; }
+  for (const [x, z] of A.pts) if (inside(b, x, z)) { cx += x; cz += z; n++; }
+  if (n) { cx /= n; cz /= n; } else { cx = (a.pos.x + b.pos.x) / 2; cz = (a.pos.z + b.pos.z) / 2; }
+  // separate (mass-weighted)
   const wa = onlyA ? 1 : b.mass / (a.mass + b.mass), wb = a.mass / (a.mass + b.mass);
   a.pos.x -= nx * pen * wa; a.pos.z -= nz * pen * wa;
   a.settle();
   if (!onlyA) { b.pos.x += nx * pen * wb; b.pos.z += nz * pen * wb; b.settle(); }
-  const rv = (b.vel.x - a.vel.x) * nx + (b.vel.z - a.vel.z) * nz;
-  if (rv < 0) {
-    const jImp = (-(1 + 0.4) * rv) / (1 / a.mass + 1 / b.mass);
-    a.vel.x -= (jImp / a.mass) * nx; a.vel.z -= (jImp / a.mass) * nz;
-    a.yawRate += (Math.random() - 0.5) * jImp * 0.08; // a little spin from glancing blows
-    if (!onlyA) {
-      b.vel.x += (jImp / b.mass) * nx; b.vel.z += (jImp / b.mass) * nz;
-      b.yawRate += (Math.random() - 0.5) * jImp * 0.08;
-    }
-    if (-rv > 3) onHit && onHit(a, b, -rv);
+  // impulse at the contact point (2D rigid bodies; yaw rate is the spin about +y)
+  const rax = cx - a.pos.x, raz = cz - a.pos.z, rbx = cx - b.pos.x, rbz = cz - b.pos.z;
+  const va = [a.vel.x + a.yawRate * raz, a.vel.z - a.yawRate * rax];
+  const vb = [b.vel.x + b.yawRate * rbz, b.vel.z - b.yawRate * rbx];
+  const vn = (vb[0] - va[0]) * nx + (vb[1] - va[1]) * nz;
+  if (vn >= 0) return;                                    // already moving apart
+  const ca = raz * nx - rax * nz, cb = rbz * nx - rbx * nz;
+  const invB = onlyA ? 0 : 1 / b.mass + (cb * cb) / b.inertia;
+  const j = (-(1 + 0.3) * vn) / (1 / a.mass + (ca * ca) / a.inertia + invB);
+  a.vel.x -= (j / a.mass) * nx; a.vel.z -= (j / a.mass) * nz;
+  a.yawRate -= Math.max(-3, Math.min(3, (j * ca) / a.inertia));
+  if (!onlyA) {
+    b.vel.x += (j / b.mass) * nx; b.vel.z += (j / b.mass) * nz;
+    b.yawRate += Math.max(-3, Math.min(3, (j * cb) / b.inertia));
   }
+  if (-vn > 3) onHit && onHit(a, b, -vn);
 }
 
 /** Resolve overlaps between locally simulated cars. */

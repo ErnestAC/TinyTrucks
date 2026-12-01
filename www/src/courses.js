@@ -624,15 +624,24 @@ export class Course {
     const def = this.def, th = this.theme, group = new THREE.Group();
     const R = rng(def.id.length * 211 + 5);
     group.add(this._terrainMesh());
-    // apron: big plane at the edge level (a hole is not needed — the terrain sits above it)
+    // apron: ground around the heightfield at its edge level, as a frame with a hole where the
+    // course is (a full plane would cover every part of the course lower than the edge)
     const at = TEX[th.apron]().clone();
     at.needsUpdate = true; at.repeat.set(80, 80);
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshStandardMaterial({ map: at, roughness: 0.95, color: def.indoor ? 0xffffff : 0xdddddd }));
-    apron.rotation.x = -Math.PI / 2;
-    const b = this.bounds();
-    apron.position.set((b.minX + b.maxX) / 2, this.edgeY - 0.03, (b.minZ + b.maxZ) / 2);
-    apron.receiveShadow = true;
-    group.add(apron);
+    const apronMat = new THREE.MeshStandardMaterial({ map: at, roughness: 0.95, color: def.indoor ? 0xffffff : 0xdddddd });
+    const gx0 = this.x0 + 0.5, gz0 = this.z0 + 0.5, gx1 = this.x0 + (this.nx - 1) * CELL - 0.5, gz1 = this.z0 + (this.nz - 1) * CELL - 0.5;
+    const cx = (gx0 + gx1) / 2, cz = (gz0 + gz1) / 2, S = 400, y = this.edgeY - 0.03;
+    for (const [x0, x1, z0, z1] of [[cx - S, cx + S, cz - S, gz0], [cx - S, cx + S, gz1, cz + S], [cx - S, gx0, gz0, gz1], [gx1, cx + S, gz0, gz1]]) {
+      const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
+      // keep the texture continuous across the four pieces
+      const uv = g.attributes.uv;
+      for (let k = 0; k < uv.count; k++) { const u = uv.getX(k), v = uv.getY(k); uv.setXY(k, ((x0 + u * (x1 - x0)) - (cx - S)) / (2 * S), (((z1 - v * (z1 - z0))) - (cz - S)) / (2 * S)); }
+      const m = new THREE.Mesh(g, apronMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
+      m.receiveShadow = true;
+      group.add(m);
+    }
     if (this.waterY != null) group.add(this._water());
     this._buildProps(group);
     this._buildGates(group);
