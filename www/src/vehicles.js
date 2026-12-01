@@ -128,7 +128,7 @@ const kindMats = {};
 const kindMat = (k) => (kindMats[k] ||= KINDS[k]());
 const NO_SHADOW = new Set(['glass', 'light']);
 
-class PartList {
+export class PartList {
   constructor() { this.parts = []; }
   add(kind, geo, color, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1]) {
     const m = new THREE.Matrix4().compose(new V3(...pos), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new V3(...scale));
@@ -246,7 +246,7 @@ function wheelGeometries(spec) {
   return res;
 }
 
-function makeWheel(spec, outerSign) {
+export function makeWheel(spec, outerSign) {
   const pivot = new THREE.Group(); // steering
   const spin = new THREE.Group();  // rolling about X
   const flip = new THREE.Group();  // puts the rim face on the outside
@@ -261,7 +261,7 @@ function makeWheel(spec, outerSign) {
 // Race-number decal (door panel): stripes + number roundel, drawn on a canvas.
 // ---------------------------------------------------------------------------
 const decalCache = new Map();
-function decalMaterial(number, accent, dark) {
+export function decalMaterial(number, accent, dark) {
   const key = `${number}|${accent}|${dark}`;
   if (decalCache.has(key)) return decalCache.get(key);
   const c = document.createElement('canvas');

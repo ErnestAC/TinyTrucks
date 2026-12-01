@@ -6,6 +6,10 @@ import { AIDriver } from './ai.js';
 import { Input } from './input.js';
 import { Particles, Sound, Rain, SkidMarks } from './effects.js';
 import { Multiplayer } from './multiplayer.js';
+import { Course, COURSES } from './courses.js';
+import { CRAWLERS, buildCrawler, crawlerStats } from './crawlers.js';
+import { Rig } from './crawlphysics.js';
+import { CrawlRun, CrawlPilot, PENALTY, GHOST_DT } from './crawlrun.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -99,15 +103,28 @@ const S = {
   raceTime: 0, countdown: 0, camMode: store.get('cam', 0),
   finishOrder: [], resultsTimer: -1,
   shake: 0, orbit: 0,
+  // crawler mode
+  game: store.get('game', 'race') === 'crawl' ? 'crawl' : 'race',
+  rigIdx: store.get('rig', 0), courseIdx: store.get('course', 0),
+  crawl: null, crawlPilot: null, crawlCam: store.get('crawlcam', 0), ghost: null,
 };
 S.carIdx = clamp(S.carIdx, 0, VEHICLES.length - 1);
 S.trackIdx = clamp(S.trackIdx, 0, TRACKS.length - 1);
+S.rigIdx = clamp(S.rigIdx, 0, CRAWLERS.length - 1);
+S.courseIdx = clamp(S.courseIdx, 0, COURSES.length - 1);
+S.crawlCam = clamp(S.crawlCam, 0, 3);
 
-function loadTrack(idx) {
+function disposeScene() {
   if (S.trackGroup) {
     scene.remove(S.trackGroup);
     S.trackGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    S.trackGroup = null;
   }
+}
+
+function loadTrack(idx) {
+  disposeScene();
+  S.loadedKey = 'r' + idx;
   S.track = new Track(TRACKS[idx]);
   S.trackGroup = S.track.build();
   scene.add(S.trackGroup);
@@ -123,6 +140,10 @@ function loadTrack(idx) {
   skids.clear();
   buildMinimap();
 }
+const ensureTrack = (idx) => { if (S.loadedKey !== 'r' + idx) loadTrack(idx); };
+/** The scene for the menu's current mode and selection. */
+const ensureScene = () => (S.game === 'crawl' ? ensureCourse(S.courseIdx) : ensureTrack(S.trackIdx));
+const showcase = () => (S.game === 'crawl' ? setupCrawlShowcase() : setupShowcase());
 
 function clearCars() {
   for (const c of S.cars) scene.remove(c.model.root);
@@ -221,7 +242,9 @@ function startRace() {
   S.laps = +$('opt-laps').value;
   S.aiCount = +$('opt-ai').value;
   S.difficulty = +$('opt-diff').value;
-  if (S.loadedTrack !== S.trackIdx) { loadTrack(S.trackIdx); S.loadedTrack = S.trackIdx; }
+  store.set('game', 'race');
+  endCrawl();
+  ensureTrack(S.trackIdx);
   S.mpRace = false;
   document.body.classList.remove('mp');
   setupRace();
@@ -229,6 +252,12 @@ function startRace() {
 }
 
 function beginCountdown() {
+  const crawl = !!S.crawl;
+  $('hud-left').hidden = crawl; $('hud-speed').hidden = crawl;
+  $('hud-crawl').hidden = !crawl; $('incline').hidden = !crawl;
+  $('hud-hint').textContent = crawl ? 'C camera · R reset (+15 s) · Space rear dig · Esc pause' : 'C camera · R reset · Esc pause';
+  $('touch-brake').textContent = crawl ? '◀ REVERSE' : '◀ BRAKE';
+  for (const b of document.querySelectorAll('#results [data-action="restart"]')) b.textContent = crawl ? 'RUN AGAIN' : 'RACE AGAIN';
   S.mode = 'countdown';
   S.countdown = 3.999;
   S.lastBeep = 4;
@@ -248,6 +277,8 @@ function openMultiplayer(code) {
   sound.init();
   S.mpRace = false;
   S.mpPaused = false;
+  endCrawl();
+  if (S.game === 'crawl') { S.game = 'race'; applyGameUI(); } // multiplayer is racing only (for now)
   S.mode = 'mp';
   document.body.classList.add('mp');
   $('hud').classList.add('hidden');
@@ -268,7 +299,8 @@ function startRaceMP(race, players, myId) {
   S.lobbyKey = null;
   S.trackIdx = race.track;
   S.laps = race.laps;
-  if (S.loadedTrack !== race.track) { loadTrack(race.track); S.loadedTrack = race.track; }
+  endCrawl();
+  ensureTrack(race.track);
   resetRaceState();
   players.forEach((pl, k) => {
     const spec = VEHICLES[pl.vehicle] ?? VEHICLES[0];
@@ -374,7 +406,7 @@ const gameAPI = {
   get thumbs() { return menuThumbs; },
   showLobbyScene(track, vehicle, color) {
     if (S.mode !== 'mp') return;
-    if (S.loadedTrack !== track) { S.trackIdx = track; loadTrack(track); S.loadedTrack = track; S.lobbyKey = null; }
+    if (S.loadedKey !== 'r' + track) { S.trackIdx = track; loadTrack(track); S.lobbyKey = null; }
     const key = `${vehicle}|${color}`;
     if (S.lobbyKey !== key || !S.player) { S.carIdx = vehicle; setupShowcase(color); S.lobbyKey = key; }
   },
@@ -396,8 +428,10 @@ function goMenu() {
   $('hud').classList.add('hidden');
   $('touch').classList.add('hidden');
   $('countdown').classList.add('hidden');
-  if (S.loadedTrack !== S.trackIdx) { loadTrack(S.trackIdx); S.loadedTrack = S.trackIdx; }
-  setupShowcase();
+  endCrawl();
+  applyGameUI();
+  ensureScene();
+  showcase();
   showScreen('menu');
   refreshMenu();
 }
@@ -648,11 +682,15 @@ function updateCamera(dt) {
   const p = S.player;
   if (!p) return;
   let fov = 65;
+  camera.up.set(0, 1, 0);
   if (S.mode === 'menu' || S.mode === 'mp') {
     S.orbit += dt * 0.25;
-    const r = p.spec.body === 'monster' ? 7.5 : 6;
+    const r = p.spec.body === 'monster' ? 7.5 : p.spec.top ? 6.5 : 6;
     camera.position.set(p.pos.x + Math.cos(S.orbit) * r, p.pos.y + 2.4, p.pos.z + Math.sin(S.orbit) * r);
+    if (S.track.isCourse) camera.position.y = Math.max(camera.position.y, S.track.height(camera.position.x, camera.position.z) + 1);
     camera.lookAt(p.pos.x, p.pos.y + 0.6, p.pos.z);
+  } else if (S.crawl) {
+    fov = updateCrawlCamera(dt);
   } else {
     const mode = S.camMode;
     let d = 0;
@@ -695,7 +733,7 @@ function updateCamera(dt) {
     }
   }
   // Portrait screens: widen the vertical FOV so the horizontal view stays usable
-  if (camera.aspect < 1 && S.camMode !== 3) {
+  if (camera.aspect < 1 && (S.crawl ? S.crawlCam : S.camMode) !== 3) {
     const hMin = 62 * Math.PI / 180;
     fov = Math.max(fov, (2 * Math.atan(Math.tan(hMin / 2) / camera.aspect) * 180) / Math.PI);
   }
@@ -794,7 +832,7 @@ function updateHud(dt) {
 // ---------------------------------------------------------------------------
 // Menus
 // ---------------------------------------------------------------------------
-function makeThumbs() {
+function makeThumbs(list = VEHICLES, build = (spec) => buildVehicle(spec), bigOf = (spec) => ({ monster: 1.35, crawler: 1.2, stadium: 1.12 }[spec.body] ?? 1)) {
   const W = 300, H = 180;
   const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   r.setSize(W, H);
@@ -806,11 +844,11 @@ function makeThumbs() {
   sc.add(dl);
   const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 100);
   const out = [];
-  for (const spec of VEHICLES) {
-    const m = buildVehicle(spec);
+  for (const spec of list) {
+    const m = build(spec);
     sc.add(m.root);
     m.root.rotation.y = 0.35;
-    const big = { monster: 1.35, crawler: 1.2, stadium: 1.12 }[spec.body] ?? 1;
+    const big = bigOf(spec);
     cam.position.set(2.7 * big, 1.5 * big, 3.2 * big);
     cam.lookAt(0, 0.45 * big, 0);
     r.render(sc, cam);
@@ -861,12 +899,14 @@ function buildMenu() {
   menuThumbs = makeThumbs();
   trackThumbs = TRACKS.map((t) => trackThumb(t));
   const pick = (id, fn) => { $(id).onclick = () => { sound.init(); fn(); refreshMenu(); }; };
-  pick('car-prev', () => { selectCar(S.carIdx - 1); S.menuRow = 0; });
-  pick('car-next', () => { selectCar(S.carIdx + 1); S.menuRow = 0; });
-  pick('track-prev', () => { selectTrack(S.trackIdx - 1); S.menuRow = 1; });
-  pick('track-next', () => { selectTrack(S.trackIdx + 1); S.menuRow = 1; });
+  const carI = () => (S.game === 'crawl' ? S.rigIdx : S.carIdx), trackI = () => (S.game === 'crawl' ? S.courseIdx : S.trackIdx);
+  pick('car-prev', () => { selectCar(carI() - 1); S.menuRow = 0; });
+  pick('car-next', () => { selectCar(carI() + 1); S.menuRow = 0; });
+  pick('track-prev', () => { selectTrack(trackI() - 1); S.menuRow = 1; });
+  pick('track-next', () => { selectTrack(trackI() + 1); S.menuRow = 1; });
+  for (const b of document.querySelectorAll('#mode-row .mode')) b.onclick = () => { sound.init(); setGame(b.dataset.game); };
   // swipe the preview left/right on touch screens
-  for (const [view, sel, get] of [['car-view', selectCar, () => S.carIdx], ['track-view', selectTrack, () => S.trackIdx]]) {
+  for (const [view, sel, get] of [['car-view', selectCar, () => (S.game === 'crawl' ? S.rigIdx : S.carIdx)], ['track-view', selectTrack, () => (S.game === 'crawl' ? S.courseIdx : S.trackIdx)]]) {
     let x0 = null;
     $(view).addEventListener('pointerdown', (e) => { x0 = e.clientX; });
     $(view).addEventListener('pointerup', (e) => {
@@ -876,9 +916,11 @@ function buildMenu() {
       if (Math.abs(dx) > 30) { sound.init(); sel(get() + (dx < 0 ? 1 : -1)); refreshMenu(); }
     });
   }
-  $('btn-start').onclick = () => startRace();
+  $('btn-start').onclick = () => (S.game === 'crawl' ? startCrawl() : startRace());
   $('btn-mp').onclick = () => openMultiplayer();
-  for (const id of ['opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx']) $(id).addEventListener('change', (e) => e.target.blur());
+  for (const id of ['opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx', 'opt-ghost']) $(id).addEventListener('change', (e) => e.target.blur());
+  $('opt-ghost').value = store.get('ghost', true) ? '1' : '0';
+  $('opt-ghost').addEventListener('change', (e) => store.set('ghost', e.target.value === '1'));
   $('opt-gfx').value = gfxMode;
   $('opt-gfx').addEventListener('change', (e) => setGraphics(e.target.value));
   for (const b of document.querySelectorAll('[data-action]')) b.onclick = () => doAction(b.dataset.action);
@@ -892,16 +934,57 @@ function drawThumb(id, src) {
 }
 
 function selectCar(i) {
+  if (S.game === 'crawl') { S.rigIdx = (i + CRAWLERS.length) % CRAWLERS.length; if (S.mode === 'menu') setupCrawlShowcase(); return; }
   S.carIdx = (i + VEHICLES.length) % VEHICLES.length;
   if (S.mode === 'menu') setupShowcase();
 }
 function selectTrack(i) {
+  if (S.game === 'crawl') {
+    S.courseIdx = (i + COURSES.length) % COURSES.length;
+    if (S.mode === 'menu') { ensureCourse(S.courseIdx); setupCrawlShowcase(); }
+    return;
+  }
   S.trackIdx = (i + TRACKS.length) % TRACKS.length;
-  if (S.mode === 'menu') { loadTrack(S.trackIdx); S.loadedTrack = S.trackIdx; setupShowcase(); }
+  if (S.mode === 'menu') { ensureTrack(S.trackIdx); setupShowcase(); }
 }
 
-const MENU_ROWS = ['car', 'track', 'opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx', 'btn-start', 'btn-mp'];
+// The mode switch is drawn at the top but sits last in the focus order, so "up" from the
+// vehicle row wraps onto it.
+const menuRows = () => (S.game === 'crawl'
+  ? ['car', 'track', 'opt-ghost', 'opt-gfx', 'btn-start', 'mode']
+  : ['car', 'track', 'opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx', 'btn-start', 'btn-mp', 'mode']);
+
+/** Switch the menu between racing and crawling. */
+function setGame(g) {
+  if (g !== 'race' && g !== 'crawl') return;
+  const onMode = menuRows()[S.menuRow] === 'mode';
+  if (S.game !== g) {
+    S.game = g;
+    store.set('game', g);
+    applyGameUI();
+    if (S.mode === 'menu') { ensureScene(); showcase(); }
+  }
+  if (onMode) S.menuRow = menuRows().indexOf('mode');
+  S.menuRow = clamp(S.menuRow, 0, menuRows().length - 1);
+  refreshMenu();
+}
+function applyGameUI() {
+  const crawl = S.game === 'crawl';
+  document.body.classList.toggle('crawl', crawl);
+  for (const e of document.querySelectorAll('.race-only')) e.hidden = crawl;
+  for (const e of document.querySelectorAll('.crawl-only')) e.hidden = !crawl;
+  for (const [id, on] of [['mode-race', !crawl], ['mode-crawl', crawl]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-checked', on); }
+  $('car-h').textContent = crawl ? 'Rig' : 'Vehicle';
+  $('track-h').textContent = crawl ? 'Course' : 'Track';
+  $('btn-start').textContent = crawl ? 'START RUN' : 'START RACE';
+}
+
 function refreshMenu() {
+  document.querySelectorAll('#menu .focused').forEach((e) => e.classList.remove('focused'));
+  const row = menuRows()[S.menuRow];
+  const el = row === 'car' ? $('car-picker') : row === 'track' ? $('track-picker') : row === 'mode' ? $('mode-row') : $(row);
+  if (el && (input.lastDevice === 'keyboard' || input.lastDevice === 'gamepad')) el.classList.add('focused');
+  if (S.game === 'crawl') { refreshCrawlMenu(); return; }
   const v = VEHICLES[S.carIdx], t = TRACKS[S.trackIdx];
   drawThumb('car-thumb', menuThumbs[S.carIdx]);
   drawThumb('track-thumb', trackThumbs[S.trackIdx]);
@@ -913,29 +996,27 @@ function refreshMenu() {
   $('track-count').textContent = `${S.trackIdx + 1} / ${TRACKS.length}`;
   const best = store.get(`best.${t.id}.${v.id}`, null);
   $('track-best').textContent = best ? `Your best lap here: ${fmt(best)}` : '';
-  document.querySelectorAll('#menu .focused').forEach((e) => e.classList.remove('focused'));
-  const row = MENU_ROWS[S.menuRow];
-  const el = row === 'car' ? $('car-picker') : row === 'track' ? $('track-picker') : $(row);
-  if (el && (input.lastDevice === 'keyboard' || input.lastDevice === 'gamepad')) el.classList.add('focused');
   const stats = vehicleStats(v);
   $('car-stats').innerHTML = Object.entries(stats).map(([k, x]) =>
     `<div class="stat">${k}<div class="bar"><i style="width:${Math.round(clamp(x, 0.05, 1) * 100)}%"></i></div></div>`).join('');
 }
 
 function menuEvent(ev) {
-  const row = MENU_ROWS[S.menuRow];
+  const rows = menuRows(), row = rows[S.menuRow];
   const dir = ev === 'left' || ev === 'nav-left' ? -1 : ev === 'right' || ev === 'nav-right' ? 1 : 0;
-  if (ev === 'up' || ev === 'nav-up') S.menuRow = (S.menuRow + MENU_ROWS.length - 1) % MENU_ROWS.length;
-  else if (ev === 'down' || ev === 'nav-down') S.menuRow = (S.menuRow + 1) % MENU_ROWS.length;
+  const crawl = S.game === 'crawl';
+  if (ev === 'up' || ev === 'nav-up') S.menuRow = (S.menuRow + rows.length - 1) % rows.length;
+  else if (ev === 'down' || ev === 'nav-down') S.menuRow = (S.menuRow + 1) % rows.length;
+  else if (row === 'mode' && (dir || ev === 'confirm')) { sound.init(); setGame(crawl ? 'race' : 'crawl'); sound.beep(520, 0.05, 0.08); return; }
   else if (dir) {
-    if (row === 'car') selectCar(S.carIdx + dir);
-    else if (row === 'track') selectTrack(S.trackIdx + dir);
+    if (row === 'car') selectCar((crawl ? S.rigIdx : S.carIdx) + dir);
+    else if (row === 'track') selectTrack((crawl ? S.courseIdx : S.trackIdx) + dir);
     else if (row.startsWith('opt')) {
       const sel = $(row);
       sel.selectedIndex = clamp(sel.selectedIndex + dir, 0, sel.options.length - 1);
       sel.dispatchEvent(new Event('change')); // controller changes apply like mouse/touch ones
     }
-  } else if (ev === 'confirm') { if (row === 'btn-mp') openMultiplayer(); else startRace(); return; }
+  } else if (ev === 'confirm') { if (row === 'btn-mp') openMultiplayer(); else if (crawl) startCrawl(); else startRace(); return; }
   else return;
   sound.init();
   sound.beep(dir ? 520 : 440, 0.05, 0.08);
@@ -959,7 +1040,7 @@ function doAction(a) {
     S.mode = S.pausedFrom || 'race'; showScreen(null); $('hud').classList.remove('hidden');
   }
   else if (a === 'leave' || a === 'lobby') { S.mpPaused = false; mp?.returnToLobby(); }
-  else if (a === 'restart') startRace();
+  else if (a === 'restart') (S.crawl ? startCrawl() : startRace());
   else if (a === 'menu') goMenu();
 }
 
@@ -969,10 +1050,16 @@ function handleEvents(events) {
     else if ((S.mode === 'race' || S.mode === 'countdown') && !S.mpPaused) {
       if (ev === 'pause') {
         pauseGame();
+      } else if (ev === 'camera' && S.crawl) {
+        S.crawlCam = (S.crawlCam + 1) % CRAWL_CAMS.length;
+        store.set('crawlcam', S.crawlCam);
+        toast('📷 ' + CRAWL_CAMS[S.crawlCam], 1);
       } else if (ev === 'camera') {
         S.camMode = (S.camMode + 1) % CAM_MODES.length;
         store.set('cam', S.camMode);
         toast('📷 ' + CAM_MODES[S.camMode], 1);
+      } else if (ev === 'reset' && S.crawl) {
+        if (S.mode === 'race') for (const e of S.crawl.reset('RESET')) crawlEvent(e);
       } else if (ev === 'reset' && S.mode === 'race' && !S.player.finished) S.player.respawn();
     } else if (S.mode === 'paused' || S.mode === 'results' || S.mpPaused) {
       const btns = overlayButtons();
@@ -1017,6 +1104,375 @@ input.onPadChange = (name) => {
 };
 
 // ---------------------------------------------------------------------------
+// Crawler mode: courses.js (terrain, gates), crawlers.js (rigs), crawlphysics.js (rigid-body
+// physics), crawlrun.js (gates, penalties, ghost). Solo runs against your best-run ghost.
+// ---------------------------------------------------------------------------
+const CRAWL_CAMS = ['Chase', 'High chase', 'Cab', 'Spotter'];
+const courseCache = [];
+const getCourse = (i) => (courseCache[i] ||= new Course(COURSES[i]));
+const tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion();
+const SPLASH = new THREE.Color(0.85, 0.92, 0.95);
+
+function loadCourse(idx) {
+  disposeScene();
+  S.loadedKey = 'c' + idx;
+  const c = getCourse(idx);
+  S.track = c;
+  S.trackGroup = c.build();
+  scene.add(S.trackGroup);
+  makeWeather();
+  applyShadowQuality();
+  sound.rain(0);
+  const indoor = !!c.def.indoor;
+  scene.fog = new THREE.Fog(c.def.fog, indoor ? 70 : 60, indoor ? 260 : 320);
+  scene.background = new THREE.Color(c.def.fog);
+  S.crawlDust = new THREE.Color(c.theme.dust);
+  particles.clear();
+  skids.clear();
+  buildCrawlMap();
+}
+function ensureCourse(idx) { if (S.loadedKey !== 'c' + idx) loadCourse(idx); }
+
+/** Menu showcase: the selected rig parked at the start of the selected course. */
+function setupCrawlShowcase() {
+  clearCars();
+  removeGhost();
+  const spec = CRAWLERS[S.rigIdx], c = S.track;
+  const rig = new Rig(spec, c, buildCrawler(spec));
+  rig.place(c.start.x, c.start.z, c.start.yaw);
+  for (let i = 0; i < 90; i++) rig.step(1 / 60);
+  rig.syncModel();
+  scene.add(rig.model.root);
+  S.cars = [rig];
+  S.player = rig;
+  for (const q of c.gates) { q.passed = q.missed = false; }
+  syncGates();
+}
+
+function removeGhost() {
+  if (S.ghost) scene.remove(S.ghost.model.root);
+  S.ghost = null;
+}
+/** Leave crawler gameplay (going to the menu, a race or multiplayer). */
+function endCrawl() {
+  S.crawl = null;
+  S.crawlPilot = null;
+  removeGhost();
+}
+
+function startCrawl() {
+  sound.init();
+  enterMobileRaceView();
+  S.game = 'crawl';
+  store.set('game', 'crawl');
+  store.set('rig', S.rigIdx);
+  store.set('course', S.courseIdx);
+  ensureCourse(S.courseIdx);
+  resetRaceState();
+  endCrawl();
+  S.mpRace = false;
+  document.body.classList.remove('mp');
+  const spec = CRAWLERS[S.rigIdx], c = S.track;
+  const model = buildCrawler(spec);
+  S.crawl = new CrawlRun(c, spec, model);
+  const rig = S.crawl.rig;
+  scene.add(model.root);
+  for (let i = 0; i < 60; i++) rig.step(1 / 60); // settle onto the ground before the countdown
+  rig.syncModel();
+  S.cars = [rig];
+  S.player = rig;
+  S.crawlKey = `${COURSES[S.courseIdx].id}.${spec.id}`;
+  S.best = store.get('crawlbest.' + S.crawlKey, null);
+  const frames = $('opt-ghost').value === '1' ? store.get('crawlghost.' + S.crawlKey, null) : null;
+  if (Array.isArray(frames) && frames.length > 2) {
+    S.ghost = { frames, model: buildCrawler(spec, { ghost: true }) };
+    scene.add(S.ghost.model.root);
+    updateGhost();
+  }
+  S.crawlRolledToast = false;
+  syncGates();
+  S.camYaw = rig.yaw;
+  camera.position.set(rig.pos.x - Math.sin(rig.yaw) * 6, rig.pos.y + 3, rig.pos.z - Math.cos(rig.yaw) * 6);
+  beginCountdown();
+}
+
+function syncGates() {
+  const run = S.crawl, c = S.track;
+  if (!c?.isCourse) return;
+  c.gates.forEach((q, k) => c.setGateState(q, q.passed ? 'passed' : q.missed ? 'missed' : k === (run ? run.next : 0) ? 'next' : 'idle'));
+}
+
+function updateCrawl(dt) {
+  const run = S.crawl, rig = run.rig, ctl = rig.controls;
+  const live = S.mode === 'race' && !run.finished;
+  if (live && S.crawlPilot) S.crawlPilot.update(dt);
+  else if (live) {
+    ctl.steer = input.steer; ctl.throttle = input.throttle; ctl.brake = input.brake; ctl.handbrake = input.handbrake;
+  } else { ctl.steer = 0; ctl.throttle = 0; ctl.brake = 0; ctl.handbrake = false; }
+  if (S.mode === 'race') { for (const e of run.update(dt)) crawlEvent(e); }
+  else rig.step(dt); // countdown / results: the physics keeps running, the clock doesn't
+  if (S.mode === 'race' && run.rolled && !run.finished) {
+    if (!S.crawlRolledToast) { toast('ROLLED OVER — R to reset (+15 s)', 2.5); S.crawlRolledToast = true; }
+  } else S.crawlRolledToast = false;
+  rig.syncModel();
+  crawlEffects(rig, dt);
+  updateGhost();
+  if (S.resultsTimer > 0) {
+    S.resultsTimer -= dt;
+    if (S.resultsTimer <= 0) { S.resultsTimer = -1; showCrawlResults(); }
+  }
+}
+
+function crawlEvent(e) {
+  const c = S.track;
+  if (e.type === 'gate') { sound.beep(660, 0.12, 0.12); toast(`GATE ${e.gate + 1} ✓`, 0.9); }
+  else if (e.type === 'touch') { sound.hit(4); c.wobble(c.gates[e.gate], e.side); input.rumble(0.3, 100); toast(e.text, 1.4); }
+  else if (e.type === 'miss') { sound.beep(220, 0.25); toast(e.text, 1.8); }
+  else if (e.type === 'reset') { sound.beep(300, 0.2); toast(e.text, 1.6); S.camYaw = S.player.yaw; }
+  else if (e.type === 'finish') finishCrawl(e);
+  syncGates();
+}
+
+function finishCrawl(e) {
+  const run = S.crawl;
+  sound.beep(880, 0.4);
+  if (e.timeout) toast('⏱ TIME LIMIT', 2.5);
+  else {
+    const sc = run.score, better = S.best == null || sc < S.best;
+    if (better) {
+      S.best = Math.round(sc * 1000) / 1000;
+      store.set('crawlbest.' + S.crawlKey, S.best);
+      store.set('crawlghost.' + S.crawlKey, run.ghost);
+    }
+    toast(better ? `🏆 NEW BEST  ${fmt(sc)}` : `FINISHED  ${fmt(sc)}`, 3);
+  }
+  S.resultsTimer = 3;
+}
+
+function showCrawlResults() {
+  S.mode = 'results';
+  sound.silence();
+  const run = S.crawl, P = PENALTY;
+  const row = (cells, cls = '') => {
+    const tr = document.createElement('tr');
+    if (cls) tr.className = cls;
+    for (const text of cells) { const c = document.createElement('td'); c.textContent = text; tr.appendChild(c); }
+    return tr;
+  };
+  const th = document.createElement('tr');
+  for (const t of [COURSES[S.courseIdx].name, run.spec.name]) { const c = document.createElement('th'); c.textContent = t; th.appendChild(c); }
+  $('results-table').replaceChildren(th,
+    row(['Time', fmt(run.time) + (run.dnf ? '  (time limit)' : '')]),
+    row([`Gate markers touched (+${P.touch} s)`, `${run.pen.touch}  → +${run.pen.touch * P.touch} s`]),
+    row([`Resets (+${P.reset} s)`, `${run.pen.reset}  → +${run.pen.reset * P.reset} s`]),
+    row([`Skipped gates (+${P.miss} s)`, `${run.pen.miss}  → +${run.pen.miss * P.miss} s`]),
+    row(['Score', run.dnf ? 'DNF' : fmt(run.score)], 'you'),
+    row(['Your best', S.best == null ? '—' : fmt(S.best)]),
+  );
+  $('hud').classList.add('hidden');
+  $('touch').classList.add('hidden');
+  showScreen('results');
+}
+
+/** Dust from spinning tyres, spray from wheels in the water. */
+function crawlEffects(rig, dt) {
+  const c = S.track;
+  for (const w of rig.wheels) {
+    if (!w.contact) continue;
+    const wet = c.waterDepth(w.cp.x, w.cp.z) > 0.03;
+    const rate = wet ? (rig.speed > 0.8 ? rig.speed * 3 : 0) : w.slip > 0.8 ? Math.min(30, w.slip * 9) : 0;
+    const n = rate * dt, count = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
+    for (let k = 0; k < count; k++) {
+      particles.emit(w.cp.x, (wet ? c.waterY : w.cp.y) + 0.08, w.cp.z,
+        (Math.random() - 0.5) * 1.4, 0.6 + Math.random() * (wet ? 2.4 : 1), (Math.random() - 0.5) * 1.4,
+        wet ? SPLASH : S.crawlDust, wet ? 0.18 : 0.5, wet ? 0.35 + Math.random() * 0.2 : 0.5 + Math.random() * 0.4, wet ? 0.8 : 2, wet ? 0.8 : 0.45);
+    }
+  }
+}
+
+/** Best-run ghost: interpolate its recorded centre of mass + orientation at the run's clock. */
+function updateGhost() {
+  const g = S.ghost;
+  if (!g) return;
+  const t = S.mode === 'countdown' ? 0 : S.crawl.time, fr = g.frames;
+  const f = t / GHOST_DT, i = Math.min(fr.length - 1, Math.floor(f)), j = Math.min(fr.length - 1, i + 1), u = Math.min(1, f - i);
+  const a = fr[i], b = fr[j];
+  tmpQ.set(a[3], a[4], a[5], a[6]).normalize().slerp(tmpQ2.set(b[3], b[4], b[5], b[6]).normalize(), u);
+  const root = g.model.root;
+  root.quaternion.copy(tmpQ);
+  root.position.set(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u)
+    .add(tmpV.set(0, -S.crawl.spec.comY, 0).applyQuaternion(tmpQ));
+}
+
+function updateCrawlCamera(dt) {
+  const rig = S.player, c = S.track, mode = S.crawlCam, p = rig.pos;
+  const f = rig.forward, yaw = Math.atan2(f.x, f.z);
+  let d = S.camYaw - yaw;
+  d = Math.atan2(Math.sin(d), Math.cos(d));
+  S.camYaw = yaw + d * Math.exp(-dt * 2.5);
+  const fx = Math.sin(S.camYaw), fz = Math.cos(S.camYaw);
+  let fov = 60;
+  if (mode === 0 || mode === 1) {
+    const dist = mode === 0 ? 5.4 : 8.5, h = mode === 0 ? 2.6 : 6;
+    tmpV.set(p.x - fx * dist, p.y + h, p.z - fz * dist);
+    // keep the rig in sight over rocks: lift the camera until the line of sight clears the ground
+    for (let k = 1; k <= 8; k++) {
+      const t = k / 8, x = p.x + (tmpV.x - p.x) * t, z = p.z + (tmpV.z - p.z) * t, y = p.y + 0.3 + (tmpV.y - p.y - 0.3) * t;
+      const g = c.height(x, z) + 0.4;
+      if (y < g) tmpV.y += (g - y) / t;
+    }
+    tmpV.y = Math.max(tmpV.y, c.height(tmpV.x, tmpV.z) + 0.8, c.waterY != null ? c.waterY + 0.6 : -Infinity);
+    camera.position.lerp(tmpV, 1 - Math.exp(-dt * 6));
+    camera.lookAt(lookV.set(p.x + fx * 1.5, p.y + 0.3, p.z + fz * 1.5));
+  } else if (mode === 2) {
+    // cab: rides the chassis, pitch and roll included
+    rig.toWorld(0, rig.spec.top * 0.85, rig.spec.hullL * 0.4, tmpV);
+    camera.position.copy(tmpV);
+    camera.up.copy(rig.up);
+    camera.lookAt(lookV.copy(tmpV).addScaledVector(f, 6).addScaledVector(rig.up, -0.7));
+    fov = 75;
+  } else {
+    // spotter: standing beside the trail at the next gate, watching the rig come
+    const run = S.crawl, q = c.gates[Math.min(run.next, c.gates.length - 1)], side = q.k % 2 ? 1 : -1;
+    tmpV.set(q.x + q.tz * side * 5 - q.tx * 2.5, 0, q.z - q.tx * side * 5 - q.tz * 2.5);
+    tmpV.y = c.height(tmpV.x, tmpV.z) + 2.4;
+    camera.position.lerp(tmpV, 1 - Math.exp(-dt * 3));
+    camera.lookAt(p.x, p.y + 0.2, p.z);
+    fov = clamp((2 * Math.atan(4.5 / camera.position.distanceTo(p)) * 180) / Math.PI, 18, 60);
+  }
+  if (S.shake > 0.001) S.shake *= Math.exp(-dt * 8);
+  return fov;
+}
+
+function updateCrawlHud() {
+  const run = S.crawl, c = S.track;
+  setHud('hud-lap', run.finished ? (run.dnf ? 'TIME LIMIT' : 'FINISHED') : `GATE ${Math.min(run.next + 1, c.gates.length)}/${c.gates.length}`);
+  setHud('hud-time', fmt(Math.floor(run.time * 20) / 20));
+  if (hudCache.best !== S.best) { hudCache.best = S.best; $('hud-best').textContent = 'BEST ' + fmt(S.best); }
+  setHud('hud-pen', `PENALTIES +${run.penalties} s`);
+  setHud('hud-score', `SCORE ${fmt(Math.floor(run.score * 20) / 20)}`);
+  drawIncline(run.rig);
+  drawCrawlMap();
+}
+
+/** Two little gauges: the rig from behind (roll) and from the side (pitch). Red near tipping. */
+function drawIncline(rig) {
+  const cv = $('incline'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  const { pitch, roll } = rig.attitude;
+  const key = Math.round(pitch * 120) + ',' + Math.round(roll * 120);
+  if (cv.dataset.k === key) return;
+  cv.dataset.k = key;
+  g.clearRect(0, 0, W, H);
+  const gauge = (cx, label, ang, side) => {
+    const deg = Math.round((ang * 180) / Math.PI), a = Math.abs(deg);
+    const col = a > 42 ? '#ff4040' : a > 30 ? '#ffb030' : '#7dff9a';
+    const r = H / 2 - 4;
+    g.fillStyle = '#0009'; g.beginPath(); g.arc(cx, H / 2, r, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.arc(cx, H / 2, r - 2, 0, Math.PI * 2); g.stroke();
+    g.save();
+    g.translate(cx, H / 2 + 6);
+    g.rotate(side ? -ang : ang);
+    g.fillStyle = col;
+    if (side) { g.fillRect(-22, -16, 44, 12); g.fillRect(-8, -26, 18, 10); for (const x of [-15, 15]) { g.beginPath(); g.arc(x, 0, 7, 0, Math.PI * 2); g.fill(); } }
+    else { g.fillRect(-14, -24, 28, 18); for (const x of [-17, 17]) g.fillRect(x - 4, -8, 8, 16); }
+    g.restore();
+    g.fillStyle = '#fff'; g.font = 'bold 13px monospace'; g.textAlign = 'center';
+    g.fillText(`${label} ${deg}°`, cx, H - 2);
+  };
+  gauge(W * 0.25, 'ROLL', roll, false);
+  gauge(W * 0.75, 'PITCH', pitch, true);
+}
+
+/**
+ * Shaded relief map of a course (menu thumbnail and HUD minimap): terrain colours lit from the
+ * north-west, the taped corridor, the trail and the gates.
+ */
+function renderCourseMap(c, W, H, { pad = 6, numbers = false } = {}) {
+  const b = c.bounds(), m = c.half + 1;
+  const sc = Math.min((W - pad * 2) / (b.maxX - b.minX + m * 2), (H - pad * 2) / (b.maxZ - b.minZ + m * 2));
+  const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+  const xf = (x, z) => [W / 2 - (x - cx) * sc, H / 2 - (z - cz) * sc];
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  const img = g.createImageData(W, H), px = img.data, n = new THREE.Vector3(), L = new THREE.Vector3(0.45, 0.8, 0.4).normalize();
+  const apron = new THREE.Color(c.theme.ground[0]);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const wx = cx - (x - W / 2) / sc, wz = cz - (y - H / 2) / sc, k = c.vertexAt(wx, wz), o = (y * W + x) * 4;
+    let r = apron.r, gg = apron.g, bb = apron.b, sh = 0.8;
+    if (k >= 0) {
+      r = c.colors[k * 3]; gg = c.colors[k * 3 + 1]; bb = c.colors[k * 3 + 2];
+      c.normal(wx, wz, n);
+      sh = 0.45 + 0.75 * Math.max(0, n.dot(L));
+      if (c.waterY != null && c.height(wx, wz) < c.waterY) { r = r * 0.5 + 0.1; gg = gg * 0.5 + 0.22; bb = bb * 0.5 + 0.3; }
+    }
+    px[o] = Math.min(255, Math.sqrt(r) * 255 * sh); px[o + 1] = Math.min(255, Math.sqrt(gg) * 255 * sh); px[o + 2] = Math.min(255, Math.sqrt(bb) * 255 * sh); px[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  g.lineJoin = g.lineCap = 'round';
+  const line = (lat, style, w, dash = []) => {
+    g.strokeStyle = style; g.lineWidth = w; g.setLineDash(dash); g.beginPath();
+    for (let i = 0; i < c.N; i += 2) { const p = c.pointAt(i * c.ds, lat), [x, y] = xf(p.x, p.z); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.stroke(); g.setLineDash([]);
+  };
+  line(c.half, '#ffd21acc', 1.5); line(-c.half, '#ffd21acc', 1.5);
+  line(0, '#ffffff99', Math.max(1.2, W / 160), [4, 4]);
+  for (const q of c.gates) {
+    const [ax, ay] = xf(q.L.x, q.L.z), [bx, by] = xf(q.R.x, q.R.z);
+    g.strokeStyle = '#000'; g.lineWidth = 5; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+    g.fillStyle = '#2f6fe0'; g.beginPath(); g.arc(ax, ay, 3, 0, 7); g.fill();
+    g.fillStyle = '#e23b2f'; g.beginPath(); g.arc(bx, by, 3, 0, 7); g.fill();
+    if (numbers) { g.fillStyle = '#fff'; g.font = 'bold 11px sans-serif'; g.textAlign = 'center'; g.fillText(q.k + 1, (ax + bx) / 2, (ay + by) / 2 - 6); }
+  }
+  const [sx, sy] = xf(c.start.x, c.start.z);
+  g.fillStyle = '#7dff9a'; g.beginPath(); g.arc(sx, sy, 4, 0, 7); g.fill();
+  return { canvas: cv, xf };
+}
+
+let crawlMap = null;
+function buildCrawlMap() { crawlMap = renderCourseMap(S.track, $('minimap').width, $('minimap').width, { pad: 6 }); }
+function drawCrawlMap() {
+  const cv = $('minimap'), g = cv.getContext('2d'), run = S.crawl, c = S.track, { xf } = crawlMap;
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.drawImage(crawlMap.canvas, 0, 0);
+  if (!run.finished) {
+    const q = c.gates[run.next], [x, y] = xf(q.x, q.z);
+    g.strokeStyle = '#ffd400'; g.lineWidth = 2.5;
+    g.beginPath(); g.arc(x, y, 7 + Math.sin(performance.now() / 150) * 1.5, 0, 7); g.stroke();
+  }
+  if (S.ghost) {
+    const [x, y] = xf(S.ghost.model.root.position.x, S.ghost.model.root.position.z);
+    g.fillStyle = '#8fd3ffcc'; g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill();
+  }
+  const p = S.player, [x, y] = xf(p.pos.x, p.pos.z);
+  g.save(); g.translate(x, y); g.rotate(-p.yaw);
+  g.fillStyle = '#ffcc00'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 5); g.lineTo(-5, 5); g.closePath(); g.fill(); g.stroke();
+  g.restore();
+}
+
+let rigThumbs = null, courseThumbs = null;
+function refreshCrawlMenu() {
+  // framed by the rig's whole size; course maps are drawn the first time each course is shown
+  rigThumbs ||= makeThumbs(CRAWLERS, (spec) => buildCrawler(spec), (spec) => Math.max(spec.wheelbase + spec.wheelR * 2, spec.hullL, spec.top * 1.3, spec.track + spec.wheelW) / 2.35);
+  courseThumbs ||= [];
+  courseThumbs[S.courseIdx] ||= renderCourseMap(getCourse(S.courseIdx), 300, 180, { numbers: true }).canvas;
+  const v = CRAWLERS[S.rigIdx], t = COURSES[S.courseIdx];
+  drawThumb('car-thumb', rigThumbs[S.rigIdx]);
+  drawThumb('track-thumb', courseThumbs[S.courseIdx]);
+  $('car-name').textContent = v.name;
+  $('car-kind').textContent = v.kind;
+  $('car-count').textContent = `${S.rigIdx + 1} / ${CRAWLERS.length}`;
+  $('track-name').textContent = t.name;
+  $('track-desc').textContent = t.desc;
+  $('track-count').textContent = `${S.courseIdx + 1} / ${COURSES.length}`;
+  const best = store.get(`crawlbest.${t.id}.${v.id}`, null);
+  $('track-best').textContent = best ? `Your best score here: ${fmt(best)}` : `${t.gates.length} gates · ${'★'.repeat(t.difficulty)}${'☆'.repeat(3 - t.difficulty)}`;
+  $('car-stats').innerHTML = Object.entries(crawlerStats(v)).map(([k, x]) =>
+    `<div class="stat">${k}<div class="bar"><i style="width:${Math.round(clamp(x, 0.05, 1) * 100)}%"></i></div></div>`).join('');
+}
+
+// ---------------------------------------------------------------------------
 // Main loop
 // ---------------------------------------------------------------------------
 let last = performance.now();
@@ -1046,7 +1502,13 @@ function frame(now) {
     }
   }
 
-  if (S.mode === 'race' || S.mode === 'countdown' || S.mode === 'results') {
+  if (S.crawl && (S.mode === 'race' || S.mode === 'countdown' || S.mode === 'results')) {
+    updateCrawl(dt);
+    particles.update(dt);
+    if (S.mode !== 'results') updateCrawlHud();
+    const p = S.player, c = p.controls;
+    sound.engine(p.forwardSpeed, p.spec.maxSpeed, S.mode === 'countdown' ? input.throttle : Math.max(c.throttle, c.brake), p.slip || 0, p.surface === 'dirt' ? 'dirt' : p.surface, S.mode !== 'results');
+  } else if (S.mode === 'race' || S.mode === 'countdown' || S.mode === 'results') {
     updateRace(dt);
     particles.update(dt);
     if (S.mode !== 'results') updateHud(dt);
@@ -1069,16 +1531,25 @@ function frame(now) {
 // Boot
 // ---------------------------------------------------------------------------
 buildMenu();
-loadTrack(S.trackIdx);
-S.loadedTrack = S.trackIdx;
-setupShowcase();
+applyGameUI();
+ensureScene();
+showcase();
 refreshMenu();
 $('loading').classList.add('hidden');
 const joinCode = new URLSearchParams(location.search).get('join');
 if (joinCode) openMultiplayer(joinCode);
 window.__game = {
-  S, TRACKS, Track, VEHICLES, renderer, camera, input,
+  S, TRACKS, Track, VEHICLES, COURSES, CRAWLERS, renderer, camera, input,
   get mp() { return mp; },
+  get crawl() { return S.crawl; },
+  setGame, startCrawl: () => startCrawl(),
+  // test hook: skip the countdown and run `sec` seconds of a crawl (the autopilot drives unless told not to)
+  crawlSim(sec, autopilot = true) {
+    if (!S.crawl) return;
+    if (S.mode === 'countdown') { S.mode = 'race'; $('countdown').classList.add('hidden'); }
+    if (autopilot && !S.crawlPilot) S.crawlPilot = new CrawlPilot(S.crawl);
+    for (let t = 0; t < sec && S.mode === 'race'; t += 1 / 60) updateCrawl(1 / 60);
+  },
   // test hook: process one input frame (poll devices + handle events) without waiting for a render
   inputFrame(dt = 1 / 60) { input.poll(dt); handleEvents(input.consume()); },
   // test hook: skip the countdown and simulate `sec` seconds without rendering (autopilot drives the player)

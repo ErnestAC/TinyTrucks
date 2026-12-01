@@ -204,3 +204,22 @@ body.mp .sp-only { display: none !important; }
   #menu .pickers { grid-template-columns: 1fr; }
   #menu #car-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---------- Crawler mode ---------- */
+[hidden] { display: none !important; }
+#menu .menu-head { display: flex; align-items: center; justify-content: center; gap: clamp(10px, 3vw, 36px); flex-wrap: wrap; }
+.modes { display: flex; gap: 4px; background: #0008; border-radius: 999px; padding: 4px; }
+.modes .mode { font: inherit; font-weight: bold; font-size: clamp(11px, 2.2vh, 16px); letter-spacing: 2px; border: none; border-radius: 999px; padding: clamp(4px, 1vh, 8px) clamp(10px, 2vw, 18px); background: transparent; color: #fff; cursor: pointer; opacity: .7; }
+.modes .mode.on { background: linear-gradient(#ffd633, #ff9500); color: #1a1200; opacity: 1; }
+#mode-row.focused { outline: 3px solid #4fc3ff; outline-offset: 2px; transform: none; }
+#hud-crawl { position: absolute; left: 18px; top: 14px; font-family: monospace; }
+#hud-pen { font-size: 18px; font-weight: bold; color: #ffb74d; }
+#hud-score { font-size: 22px; font-weight: bold; }
+#incline { position: absolute; right: 18px; bottom: 16px; width: 200px; height: 96px; }
+@media (max-width: 640px), (max-height: 500px) {
+  #hud-crawl { left: 12px; top: 10px; }
+  #hud-pen { font-size: 13px; }
+  #hud-score { font-size: 15px; }
+  #incline { width: 140px; height: 67px; right: 50%; transform: translateX(50%); bottom: 10px; }
+}
+#hud-crawl { left: max(18px, var(--safe-area-inset-left, env(safe-area-inset-left))); }

@@ -35,6 +35,11 @@
       <canvas id="minimap" width="180" height="180"></canvas>
     </div>
     <div id="hud-speed"><span id="hud-kmh">0</span><small> km/h</small></div>
+    <div id="hud-crawl" hidden>
+      <div id="hud-pen">PENALTIES +0 s</div>
+      <div id="hud-score">SCORE 0:00.0</div>
+    </div>
+    <canvas id="incline" width="200" height="96" hidden></canvas>
     <div id="hud-hint">C camera · R reset · Esc pause</div>
   </div>
   <div id="countdown" class="hidden"></div>
@@ -44,17 +49,23 @@
   <div id="touch" class="hidden">
     <div id="stick"><div id="stick-knob"></div></div>
     <div id="touch-buttons">
-      <button type="button" data-touch="brake">◀ BRAKE</button>
+      <button type="button" data-touch="brake" id="touch-brake">◀ BRAKE</button>
       <button type="button" data-touch="gas">GAS ▶</button>
     </div>
   </div>
 
   <!-- Menus -->
   <div id="menu" class="screen">
-    <h1 class="menu-title">TINY<span>TRUCKS</span></h1>
+    <div class="menu-head">
+      <h1 class="menu-title">TINY<span>TRUCKS</span></h1>
+      <div id="mode-row" class="modes" role="radiogroup" aria-label="Game mode">
+        <button type="button" id="mode-race" class="mode" role="radio" data-game="race">🏁 RACE</button>
+        <button type="button" id="mode-crawl" class="mode" role="radio" data-game="crawl">🪨 CRAWL</button>
+      </div>
+    </div>
     <div class="pickers">
       <section class="picker" id="car-picker" aria-label="Vehicle">
-        <h2>Vehicle <span id="car-count" class="count"></span></h2>
+        <h2><span id="car-h">Vehicle</span> <span id="car-count" class="count"></span></h2>
         <div class="pick-main">
           <button type="button" id="car-prev" class="arrow" aria-label="Previous vehicle">&lsaquo;</button>
           <div class="pick-view" id="car-view"><canvas id="car-thumb" width="300" height="180"></canvas></div>
@@ -65,7 +76,7 @@
         <div id="car-stats"></div>
       </section>
       <section class="picker" id="track-picker" aria-label="Track">
-        <h2>Track <span id="track-count" class="count"></span></h2>
+        <h2><span id="track-h">Track</span> <span id="track-count" class="count"></span></h2>
         <div class="pick-main">
           <button type="button" id="track-prev" class="arrow" aria-label="Previous track">&lsaquo;</button>
           <div class="pick-view" id="track-view"><canvas id="track-thumb" width="300" height="180"></canvas></div>
@@ -78,18 +89,23 @@
     </div>
 
     <section class="opts">
-      <label>Laps <select id="opt-laps" class="focusable"><option>2</option><option selected>3</option><option>5</option></select></label>
-      <label>Opponents <select id="opt-ai" class="focusable"><option>0</option><option>1</option><option>3</option><option selected>5</option><option>7</option></select></label>
-      <label>Difficulty <select id="opt-diff" class="focusable"><option value="0.85">Easy</option><option value="0.95" selected>Normal</option><option value="1.05">Hard</option></select></label>
+      <label class="race-only">Laps <select id="opt-laps" class="focusable"><option>2</option><option selected>3</option><option>5</option></select></label>
+      <label class="race-only">Opponents <select id="opt-ai" class="focusable"><option>0</option><option>1</option><option>3</option><option selected>5</option><option>7</option></select></label>
+      <label class="race-only">Difficulty <select id="opt-diff" class="focusable"><option value="0.85">Easy</option><option value="0.95" selected>Normal</option><option value="1.05">Hard</option></select></label>
+      <label class="crawl-only" hidden>Ghost <select id="opt-ghost" class="focusable"><option value="1" selected>On</option><option value="0">Off</option></select></label>
       <label>Graphics <select id="opt-gfx" class="focusable"><option value="high" selected>High</option><option value="perf">Performance</option></select></label>
     </section>
 
     <div class="actions">
       <button type="button" id="btn-start" class="big focusable">START RACE</button>
-      <button type="button" id="btn-mp" class="big alt focusable">MULTIPLAYER</button>
+      <button type="button" id="btn-mp" class="big alt focusable race-only">MULTIPLAYER</button>
     </div>
     <div id="pad-status">🎮 No controller detected — press any button on your gamepad / joystick</div>
-    <div class="help">
+    <div class="help crawl-only" hidden>
+      <b>Crawl:</b> drive through the numbered gates in order. Score = time + penalties (marker +5 s, reset +15 s, skipped gate +30 s).<br>
+      <b>Keys:</b> W/S forward &amp; reverse · A/D steer · Space rear dig · C camera · R reset · Esc pause · <b>Pad:</b> RT/LT drive · A dig · B reset
+    </div>
+    <div class="help race-only">
       <b>Keyboard:</b> W/S or ↑/↓ throttle &amp; brake · A/D or ←/→ steer · Space handbrake · C camera · R reset · Esc pause<br>
       <b>Gamepad:</b> RT/LT throttle &amp; brake (or left stick) · left stick steer · A handbrake · Y camera · B reset · Start pause
     </div>
