@@ -493,7 +493,8 @@ async function save() {
   try {
     const r = await fetch('/__editor/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(edits) });
     if (!r.ok) throw new Error(await r.text());
-    status('Saved to src/model-overrides.js ✓ (reload the game to see it)', 'ok');
+    const { www } = await r.json();
+    status(www ? 'Saved ✓ to src/ and www/ (commit and push both; reload the game to see it)' : 'Saved to src/model-overrides.js ✓ (reload the game to see it)', 'ok');
   } catch (e) { status('Could not save: ' + e.message + ' (Download JSON instead)', 'err'); }
 }
 

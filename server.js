@@ -8,6 +8,8 @@ const root = __dirname;
 const port = +process.env.PORT || 8080;
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 const OVERRIDES = path.join(root, 'src', 'model-overrides.js');
+// the web copy that GitHub Pages and the Android app are built from: kept in step on every save
+const WWW_OVERRIDES = path.join(root, 'www', 'src', 'model-overrides.js');
 
 const isLocal = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 
@@ -23,11 +25,13 @@ function saveOverrides(req, res) {
       + "// and added: [{ list, kind, shape: 'box' | 'cyl' | 'sphere' | 'part' (a copy of that list's part #src), src, color, m }].\n"
       + '// A matrix that mirrors (negative determinant) is fine: the faces are turned the right way round.\n'
       + `export default ${JSON.stringify(data, null, 1)};\n`;
-    fs.writeFile(OVERRIDES, src, (err) => {
-      if (err) { res.writeHead(500); return res.end(String(err)); }
+    try {
+      fs.writeFileSync(OVERRIDES, src);
+      const www = fs.existsSync(path.dirname(WWW_OVERRIDES));
+      if (www) fs.writeFileSync(WWW_OVERRIDES, src);
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end('{"ok":true}');
-    });
+      res.end(JSON.stringify({ ok: true, www }));
+    } catch (err) { res.writeHead(500); res.end(String(err)); }
   });
 }
 
