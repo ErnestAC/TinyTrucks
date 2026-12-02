@@ -228,7 +228,7 @@ export class Track {
       this.tx[i] = dx / l;
       this.tz[i] = dz / l;
     }
-    this._res = { i: 0, f: 0, lat: 0, h: 0, s: 0, tx: 0, tz: 1 };
+    this._res = { i: 0, f: 0, lat: 0, h: 0, dh: 0, s: 0, tx: 0, tz: 1 };
     this.puddles = def.features.filter((f) => f.type === 'puddle').map((f) => [f.at * len, f.at * len + f.len]);
   }
 
@@ -284,6 +284,7 @@ export class Track {
     // right-hand vector = (-tz, tx)
     r.lat = (px - cx) * -r.tz + (pz - cz) * r.tx;
     r.h = h[i] + (h[j] - h[i]) * bf;
+    r.dh = (h[j] - h[i]) / l; // climb per metre along the track direction
     r.s = (i + bf) * this.ds;
     return r;
   }

@@ -25,8 +25,41 @@ const LOOSE = {
 };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
+// Front weight share at rest, by drive layout (a spec's `front` overrides it)
+const FRONT_WEIGHT = { rwd: 0.45, fwd: 0.58, '4wd': 0.5 };
+// Share of the drive force on the [front, rear] tyres
+const DRIVE_SPLIT = { rwd: [0, 1], fwd: [1, 0], '4wd': [0.5, 0.5] };
+const BRAKE_SPLIT = [0.7, 0.3];   // front-biased brakes, as on most RC cars: stable under braking
+const LONG_MU = 1.3;          // tyres grip ~30% more along the tread than sideways
+const COMBINED = 0.25;        // how much sideways grip a fully used tyre loses to driving/braking
+const TRACTION = 1.5;         // traction control strength (drive cut per unit of rear slide past the peak)
+const FALLOFF = [0.12, 0.07]; // [front, rear] grip lost when sliding well past the peak
+const REAR_BIAS = 1.05;       // a touch more rear grip than front: stable, mild understeer
+const STABILITY = 2.5;        // arcade+ assist: pulls the yaw rate toward what the steering asks for (1/s)
+const CATCH = 5;              // ... extra while the rear slides (not with the handbrake: drifts stay possible)
+// In the air, speeding the wheels up tips the nose up and braking them tips it down (the wheels'
+// reaction torque, as on a real RC car); the body also eases toward its flight path (arcade+).
+const AIR_REACT = 0.055;      // pitch rate (rad/s) per m/s of wheel-speed change
+const AIR_LEVEL = 3;          // pull toward the flight path (rad/s² per rad)
+const LAND_TOLERANCE = 0.25;  // landing this far (rad) off the ground's angle costs nothing
+
+/** Tyre force curve: 0 at no slip, 1 at the peak slip angle (x = 1), easing down past it. */
+function tyre(x, falloff) {
+  const ax = Math.abs(x);
+  const f = ax <= 1 ? ax * (1.5 - 0.5 * ax * ax) : 1 - falloff * Math.min(1, (ax - 1) / 2);
+  return x < 0 ? -f : f;
+}
+
 /**
- * One RC vehicle: arcade physics + visual model sync.
+ * One RC vehicle: arcade+ physics + visual model sync.
+ *
+ * Ground handling is a two-axle ("bicycle") model: each axle's sideways force comes from its
+ * slip angle through a tyre curve, capped by the load on it. Weight moves forward under braking
+ * and back under power, and driving / braking use up some of a tyre's sideways grip, so
+ * rear-drive cars can be steered on the throttle and front-drive cars push wide. Gravity acts
+ * along slopes. In the air the car pitches (throttle lifts the nose, brake drops it) and
+ * landing at an angle to the ground costs speed.
+ *
  * Heading convention: yaw = 0 faces +Z; forward = (sin yaw, cos yaw); right = (-cos yaw, sin yaw).
  * Steering right makes yaw decrease.
  */
@@ -44,6 +77,17 @@ export class Car {
     // solid footprint for collisions: bumper to bumper, tyre to tyre
     this.halfLen = spec.wheelbase / 2 + spec.wheelR * 0.9 + 0.15;
     this.inertia = (this.mass * ((this.halfLen * 2) ** 2 + (this.halfWidth * 2) ** 2)) / 12;
+    // handling: drive layout, weight split, centre of gravity height, brakes, yaw inertia
+    this.drive = DRIVE_SPLIT[spec.drive] ? spec.drive : '4wd';
+    this.frontW = spec.front ?? FRONT_WEIGHT[this.drive];
+    this.cgA = spec.wheelbase * (1 - this.frontW); // centre of gravity to the front axle
+    this.cgB = spec.wheelbase * this.frontW;       // ... and to the rear axle
+    this.cgH = spec.ride * 0.5 + spec.wheelR * 0.6 + 0.12;
+    this.brakeDecel = 34 / Math.pow(this.mass, 0.4);   // heavy trucks stop later
+    // yaw radius of gyration² (per unit mass): heavier vehicles take longer to turn in
+    this.yawK2 = this.cgA * this.cgB * (0.85 + 0.2 * this.mass);
+    // peak slip angle: grippy tyres bite sooner, soft / tall ones are more progressive
+    this.slipPeak = clamp(0.2 - spec.grip * 0.007, 0.1, 0.17);
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
     this.controls = { steer: 0, throttle: 0, brake: 0, handbrake: false };
@@ -72,8 +116,13 @@ export class Car {
     this.compV = 0;
     this.pitchV = 0; this.rollV = 0;
     this.accelF = 0;
+    this.pitch = 0;      // nose-up angle (rad): follows the ground, free in the air
+    this.pitchRate = 0;
+    this.slideR = 0;     // rear slip angle / peak (> 1: the rear is sliding)
+    this.spinSlip = 0;   // driven wheels spinning faster than the ground (m/s)
+    this.landMiss = 0;   // last landing: angle between the car and the ground (rad)
+    this.airWheel = 0;   // wheel surface speed in the air (m/s)
     this.wheelSpin = 0;
-    this.wheelSpinRate = 0;
     this.lastGround = 0;
   }
 
@@ -85,6 +134,7 @@ export class Car {
     const pr = this.track.project(p.x, p.z, -1, p.h);
     this.hint = pr.i;
     this.lastGround = pr.h;
+    this.pitch = 0; this.pitchRate = 0;
     // grid slots sit just before the line, i.e. still on the "previous" lap
     this.lap = pr.s > this.track.length / 2 ? -1 : 0;
     this.progress = this.lap * this.track.length + pr.s;
@@ -101,6 +151,7 @@ export class Car {
     this.yawRate = 0;
     this.hint = pr.i;
     this.lastGround = p.h;
+    this.pitch = 0; this.pitchRate = 0;
   }
 
   get speed() { return Math.hypot(this.vel.x, this.vel.z); }
@@ -142,51 +193,109 @@ export class Car {
     }
     const maxV = s.maxSpeed * this.speedMul * cap;
 
-    // ---- steering (shrinks with speed) ----
-    const steerTarget = -c.steer * s.steer / (1 + Math.abs(vF) * 0.032);
+    // slope along the car's heading (rise per metre); `pr` is reused by the next project()
+    const slope = pr.dh * (fx * pr.tx + fz * pr.tz);
+    const latMax = (this.latMax = (12 + s.grip) * grip); // sideways grip limit (m/s²), also used by the AI
+
+    // ---- steering: shrinks with speed, and (arcade+ assist) never asks the front tyres for much
+    // more than they can give, except to catch a slide with opposite lock ----
+    const vAbs = Math.abs(vF);
+    let steerTarget = -c.steer * s.steer / (1 + vAbs * 0.032);
+    if (vAbs > 4) {
+      const beta = Math.atan2(-vR, vAbs);                // body slip angle (+ = sliding toward +yaw)
+      const lim = Math.atan(s.wheelbase * latMax / (vF * vF)) + this.slipPeak * 0.8;
+      steerTarget = clamp(steerTarget, Math.min(0, beta) - lim, Math.max(0, beta) + lim);
+    }
     this.steerAngle += clamp(steerTarget - this.steerAngle, -6 * dt, 6 * dt);
 
     let aF = 0;
     if (this.grounded) {
-      // engine / brakes
+      const d = this.steerAngle, cd = Math.cos(d), sd = Math.sin(d);
+      let vL = -vR;                                       // sideways speed toward +yaw ("left")
+      const w = this.yawRate;
+
+      // ---- longitudinal: engine, brakes, drag, gravity along the slope ----
+      let aDrive = 0, aBrake = 0;
       if (c.throttle > 0.01) {
-        if (vF < -0.5) aF += 34 * c.throttle; // braking out of reverse
-        else if (vF < maxV) aF += s.accel * c.throttle * (1 - Math.pow(Math.max(0, vF) / maxV, 2) * 0.85);
+        if (vF < -0.5) aBrake += this.brakeDecel * c.throttle; // braking out of reverse
+        else if (vF < maxV) aDrive += s.accel * c.throttle * (1 - Math.pow(Math.max(0, vF) / maxV, 2) * 0.85);
       }
       if (c.brake > 0.01) {
-        if (vF > 0.5) aF -= 34 * c.brake;
-        else if (vF > -maxV * 0.4) aF -= s.accel * 0.65 * c.brake;
+        if (vF > 0.5) aBrake += this.brakeDecel * c.brake;
+        else if (vF > -maxV * 0.4) aDrive -= s.accel * 0.65 * c.brake; // reverse
       }
+      // arcade+ traction control: ease the power off while the rear is sliding past its peak,
+      // so a power slide stays catchable instead of turning into a spin
+      if (this.slideR > 1 && !c.handbrake && DRIVE_SPLIT[this.drive][1] > 0) aDrive /= 1 + TRACTION * (this.slideR - 1);
+      aF = aDrive - Math.sign(vF) * aBrake;
       aF -= vF * drag;
       if (c.throttle < 0.01 && c.brake < 0.01) aF -= Math.sign(vF) * Math.min(Math.abs(vF) / dt, 2.5);
       if (vF > maxV) aF -= (vF - maxV) * 2.5;
       if (c.handbrake) aF -= Math.sign(vF) * Math.min(Math.abs(vF) / dt, 9);
-      vF += aF * dt;
+      aF -= GRAVITY * slope / Math.sqrt(1 + slope * slope);
 
-      // lateral grip — handbrake breaks traction to drift
-      const g = s.grip * grip * (c.handbrake ? 0.22 : 1);
-      const before = vR;
-      vR *= Math.exp(-g * dt);
-      this.slip = Math.abs(before);
+      // ---- load on each axle: weight moves forward under braking, back under power ----
+      const shift = clamp(-this.accelF * this.cgH / (GRAVITY * s.wheelbase) * 0.25, -0.06, 0.06);
+      const wF = this.frontW + shift, wR = 1 - wF;
+      // how much of each axle's grip driving and braking use (friction circle, softened)
+      const [dF, dR] = DRIVE_SPLIT[this.drive];
+      const capLF = LONG_MU * latMax * wF, capLR = LONG_MU * latMax * wR;
+      const useF = (Math.abs(aDrive) * dF + aBrake * BRAKE_SPLIT[0]) / capLF;
+      const useR = (Math.abs(aDrive) * dR + aBrake * BRAKE_SPLIT[1]) / capLR + (c.handbrake ? 1 : 0);
+      // wheelspin: drive beyond what the tyres hold (smoke, sound) — on slippery ground it also
+      // costs acceleration
+      const over = Math.max(0, dF > 0 ? useF - 1 : 0, dR > 0 && !c.handbrake ? useR - 1 : 0);
+      this.spinSlip = Math.min(over, 1.5) * 3;
+      if (over > 0 && grip < 0.9) aF -= Math.sign(aDrive) * Math.abs(aDrive) * Math.min(0.5, over * (0.9 - grip) * 2);
+      const capF = latMax * wF * (1 - COMBINED * Math.min(1, useF) ** 2);
+      const capR = latMax * wR * REAR_BIAS * (s.balance ?? 1) * (1 - COMBINED * Math.min(1, useR) ** 2) * (c.handbrake ? 0.3 : 1);
 
-      // yaw from bicycle model
-      let target = (vF * Math.tan(this.steerAngle)) / s.wheelbase;
-      // Tyres can only provide so much sideways force: beyond it the car understeers
-      // (the handbrake lets you exceed it and rotate the car into a drift).
-      this.latMax = (12 + s.grip) * grip;
-      if (c.handbrake) target *= 1.6;
-      else {
-        const lim = this.latMax / Math.max(2, Math.abs(vF));
-        target = clamp(target, -lim, lim);
+      // ---- sideways: slip angle at each axle -> tyre force ----
+      const vLf = vL + w * this.cgA, vLr = vL - w * this.cgB;
+      const longF = vF * cd + vLf * sd, latF = vLf * cd - vF * sd;    // front wheel frame
+      const pk = this.slipPeak;
+      const aFr = Math.atan2(latF, Math.max(Math.abs(longF), 3));
+      const aRr = Math.atan2(vLr, Math.max(Math.abs(vF), 3)) * 1.15; // stiffer rear: stable
+      const fyF = -capF * tyre(aFr / pk, FALLOFF[0]);
+      const fyR = -capR * tyre(aRr / pk, FALLOFF[1]);
+      this.slideR = Math.abs(aRr) / pk;
+      // sliding speed past the peak (skid marks, smoke, tyre squeal)
+      const past = Math.max(Math.abs(aFr) - pk * 1.3, Math.abs(aRr) - pk * 1.2, 0);
+      this.slip = past * Math.hypot(vF, vL) * 1.4 + this.spinSlip;
+
+      // ---- integrate (body frame; converted back to world with the pre-step heading below) ----
+      vF += (aF - fyF * sd) * dt;
+      vL += (fyF * cd + fyR) * dt;
+      let wDot = (this.cgA * fyF * cd - this.cgB * fyR) / this.yawK2;
+      if (!c.handbrake && vAbs > 2) {
+        // stability assist: ease the yaw rate toward the path the steering asks for
+        // (never faster than the tyres can carry: past that the car should understeer)
+        const lim = (latMax * 0.95) / vAbs;
+        const want = clamp((vF * Math.tan(d)) / s.wheelbase, -lim, lim);
+        // ... and harder while the rear is sliding past its peak (catches the slide)
+        const catchK = STABILITY + CATCH * clamp(this.slideR - 1, 0, 1);
+        wDot -= (w - want) * catchK * Math.min(1, vAbs / 10);
       }
-      const resp = clamp(dt * 12 * grip, 0, 1);
-      this.yawRate += (target - this.yawRate) * resp;
+      this.yawRate = w + wDot * dt;
+      vR = -vL;
+      if (Math.abs(vF) < 0.05 && c.throttle < 0.01 && c.brake < 0.01) { this.yawRate *= 0.8; vR *= 0.8; }
     } else {
-      // in the air: keep momentum, a little air control
+      // in the air: keep momentum, a little air control; throttle / brake pitch the car
       aF = 0;
       this.yawRate *= Math.exp(-1.5 * dt);
       this.yawRate += -c.steer * 0.6 * dt;
+      // wheels spin up under throttle, stop under brake, slowly coast down otherwise
+      const wTarget = c.throttle > 0.01 ? maxV * 1.1 * c.throttle : c.brake > 0.01 ? 0 : this.airWheel;
+      const wRate = c.throttle > 0.01 ? s.accel * 1.5 : c.brake > 0.01 ? 80 : 0;
+      const dw = clamp(wTarget - this.airWheel, -wRate * dt, wRate * dt) - Math.sign(this.airWheel) * Math.min(Math.abs(this.airWheel), 2 * dt);
+      this.airWheel += dw;
+      const path = Math.atan2(this.vel.y, Math.max(4, this.speed));
+      this.pitchRate += dw * AIR_REACT + (path * 0.5 - this.pitch) * AIR_LEVEL * dt;
+      this.pitchRate *= Math.exp(-1.2 * dt);
+      this.pitchRate = clamp(this.pitchRate, -4, 4);
+      this.pitch = clamp(this.pitch + this.pitchRate * dt, -1.3, 1.3);
       this.slip = 0;
+      this.spinSlip = 0;
     }
     this.accelF = aF;
 
@@ -202,16 +311,33 @@ export class Car {
     const p2 = tr.project(this.pos.x, this.pos.z, this.hint);
     this.hint = p2.i;
     const ground = p2.h;
+    const fx2 = Math.sin(this.yaw), fz2 = Math.cos(this.yaw);
+    const slope2 = p2.dh * (fx2 * p2.tx + fz2 * p2.tz);
+    const groundPitch = Math.atan(slope2);
     if (this.pos.y <= ground) {
       const terrainVy = clamp((ground - this.lastGround) / dt, -30, 30);
       const impact = terrainVy - this.vel.y;
-      if (!this.grounded && impact > 3) {
-        this.events.push({ type: 'land', strength: impact });
-        this.compV -= impact * 0.25;
+      if (!this.grounded) {
+        // Landing. The speed along the landing surface carries on (a landing ramp turns the fall
+        // into forward speed); landing nose- or tail-first scrubs some of it off.
+        const vF0 = this.vel.x * fx2 + this.vel.z * fz2, vR0 = this.vel.x * -fz2 + this.vel.z * fx2;
+        const miss = Math.abs(this.pitch - groundPitch);
+        const keep = 1 - clamp((miss - LAND_TOLERANCE) * 0.8, 0, 0.4);
+        const vF1 = ((vF0 + this.vel.y * slope2) / (1 + slope2 * slope2)) * keep;
+        this.vel.x = fx2 * vF1 - fz2 * vR0 * keep;
+        this.vel.z = fz2 * vF1 + fx2 * vR0 * keep;
+        this.landMiss = miss;
+        const hit = impact * (1 + Math.max(0, miss - LAND_TOLERANCE));
+        if (hit > 3) {
+          this.events.push({ type: 'land', strength: hit });
+          this.compV -= impact * 0.25;
+        }
         if (s.bounce > 0.3 && impact > 7) {
           // bouncy trucks hop a little on hard landings
           this.pos.y = ground + 0.01;
           this.vel.y = terrainVy + impact * s.bounce * 0.25;
+          this.pitch = groundPitch;
+          this.pitchRate = -(this.pitch - groundPitch) * 2;
           this.lastGround = ground;
           this.grounded = false;
           this.airTime = 0;
@@ -232,9 +358,14 @@ export class Car {
         this.pos.y = ground;
         this.vel.y = terrainVy;
       } else {
+        if (this.grounded) { this.pitchRate = 0; this.airWheel = vF; } // take-off: leave at the ramp's angle
         this.grounded = false;
         this.airTime += dt;
       }
+    }
+    if (this.grounded) {
+      this.pitchRate = clamp((groundPitch - this.pitch) / dt, -6, 6);
+      this.pitch = groundPitch;
     }
     this.lastGround = ground;
 
@@ -275,8 +406,13 @@ export class Car {
     if (vn > 0) {
       this.vel.x -= nx * vn * 1.35;
       this.vel.z -= nz * vn * 1.35;
-      // scrub speed along the wall
-      this.vel.x *= 0.985; this.vel.z *= 0.985;
+      // friction along the wall, in proportion to how hard the car hit it: a glancing brush
+      // costs little, a square-on hit scrubs a lot
+      const tx = this.vel.x, tz = this.vel.z, vt = Math.hypot(tx, tz);
+      if (vt > 1e-6) {
+        const k = Math.max(0, vt - 0.3 * vn * 1.35) / vt;
+        this.vel.x *= k; this.vel.z *= k;
+      }
       if (vn > 4) this.events.push({ type: 'hit', strength: vn });
       // gently turn the car to follow the wall instead of sticking into it
       const along = Math.atan2(p.tx, p.tz);
@@ -315,9 +451,9 @@ export class Car {
       const back = tr.project(this.pos.x - fx * hb, this.pos.z - fz * hb, this.hint).h;
       pitch = -Math.atan2(front - back, s.wheelbase);
     } else {
-      pitch = clamp(-Math.atan2(this.vel.y, Math.max(4, this.speed)) * 0.7, -0.5, 0.5);
+      pitch = -this.pitch; // the physics pitch (rotation.x is nose-down positive)
     }
-    m.root.rotation.x += (pitch - m.root.rotation.x) * clamp(dt * (this.grounded ? 18 : 3), 0, 1);
+    m.root.rotation.x += (pitch - m.root.rotation.x) * clamp(dt * 18, 0, 1);
 
     // Suspension: body squats/leans with acceleration
     const softness = 0.012 + s.bounce * 0.02;
@@ -334,8 +470,7 @@ export class Car {
 
     // Wheels
     const vF = this.forwardSpeed;
-    const spinRate = this.grounded ? vF / s.wheelR : this.wheelSpinRate * Math.exp(-dt) + this.controls.throttle * 40 * dt;
-    this.wheelSpinRate = spinRate;
+    const spinRate = (this.grounded ? vF + Math.sign(this.controls.throttle - this.controls.brake) * this.spinSlip : this.airWheel) / s.wheelR;
     this.wheelSpin += spinRate * dt;
     for (const w of m.wheels) {
       w.spin.rotation.x = this.wheelSpin * (s.wheelR / (w.r || s.wheelR)); // smaller wheels turn faster

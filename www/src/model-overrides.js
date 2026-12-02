@@ -239,6 +239,7 @@ export default {
      1
     ]
    }
-  ]
+  ],
+  "groups": []
  }
 };

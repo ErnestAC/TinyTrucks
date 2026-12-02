@@ -124,4 +124,98 @@ module.exports = ({ test }) => {
     assert.equal(r.wet.surface, 'puddle');
     assert.ok(r.wet.latMax < r.dry.latMax * 0.8, `puddle grip ${r.wet.latMax} vs dry ${r.dry.latMax}`);
   });
+
+  // A flat (or evenly sloped) open test pad with no walls, for handling measurements.
+  const PAD = `(road = 'asphalt', grade = 0) => ({ def: { road }, half: 1e6, wall: 1e7, length: 1e9, puddles: [], inPuddle: () => false,
+    project(x, z) { return { i: 0, lat: 0, h: z * grade, dh: grade, s: 1, tx: 0, tz: 1 }; } })`;
+
+  test('handling: rear-drive cars slide under power, 4WD stays planted, and nothing spins under braking', async ({ openGame, assert }) => {
+    const page = await openGame();
+    const r = await page.evaluate(async (PAD) => {
+      const { Car } = await import('/src/physics.js');
+      const { VEHICLES, buildVehicle } = await import('/src/vehicles.js');
+      const pad = eval(PAD);
+      const run = (id, v0, ctl, T) => {
+        const v = VEHICLES.find((x) => x.id === id), car = new Car(v, pad(), buildVehicle(v));
+        car.placeAt({ x: 0, z: 0, h: 0, yaw: 0 }); car.vel.set(0, 0, v0);
+        let slide = 0, spun = false;
+        for (let t = 0; t < T; t += 1 / 120) {
+          Object.assign(car.controls, { steer: 0, throttle: 0, brake: 0, handbrake: false }, ctl(t));
+          car.step(1 / 120);
+          slide = Math.max(slide, car.slideR);
+          const vR = car.vel.x * -Math.cos(car.yaw) + car.vel.z * Math.sin(car.yaw);
+          if (car.speed > 4 && Math.abs(Math.atan2(vR, Math.abs(car.forwardSpeed))) > 1.2) spun = true;
+        }
+        return { slide, spun, car };
+      };
+      const power = (id) => run(id, 7, () => ({ steer: 1, throttle: 1 }), 1.5).slide;
+      const out = { rwd: power('buggy'), awd: power('touring'), spins: [] };
+      for (const v of VEHICLES) if (run(v.id, 25, () => ({ steer: 0.6, brake: 1 }), 1).spun) out.spins.push(v.id);
+      // steady cornering reaches most of the car's grip limit without sliding off into a spin
+      const c = run('touring', 21, (t) => ({ steer: 1, throttle: 0.6 }), 3);
+      out.corner = Math.abs(c.car.yawRate * c.car.speed) / c.car.latMax;
+      out.cornerSpun = c.spun;
+      return out;
+    }, PAD);
+    assert.ok(r.rwd > 1, `rear-drive buggy should step out under power (rear slide ${r.rwd.toFixed(2)})`);
+    assert.ok(r.awd < 1, `4WD touring car should hold its line (rear slide ${r.awd.toFixed(2)})`);
+    assert.deepEqual(r.spins, [], 'cars spun braking into a turn');
+    assert.ok(r.corner > 0.8 && !r.cornerSpun, `steady corner used ${(r.corner * 100).toFixed(0)}% of the grip`);
+  });
+
+  test('slopes: climbing slows a car and descending speeds it up', async ({ openGame, assert }) => {
+    const page = await openGame();
+    const r = await page.evaluate(async (PAD) => {
+      const { Car } = await import('/src/physics.js');
+      const { VEHICLES, buildVehicle } = await import('/src/vehicles.js');
+      const pad = eval(PAD);
+      const coast = (grade) => {
+        const car = new Car(VEHICLES[1], pad('asphalt', grade), buildVehicle(VEHICLES[1]));
+        car.placeAt({ x: 0, z: 0, h: 0, yaw: 0 }); car.vel.set(0, 20 * grade, 20);
+        for (let k = 0; k < 120; k++) { car.controls.throttle = 0.4; car.step(1 / 120); }
+        return car.forwardSpeed;
+      };
+      return { up: coast(0.2), flat: coast(0), down: coast(-0.2) };
+    }, PAD);
+    assert.ok(r.up < r.flat - 2, `uphill ${r.up.toFixed(1)} vs flat ${r.flat.toFixed(1)}`);
+    assert.ok(r.down > r.flat + 2, `downhill ${r.down.toFixed(1)} vs flat ${r.flat.toFixed(1)}`);
+  });
+
+  test('air: braking in the air drops the nose, and a crooked landing costs speed', async ({ openGame, assert }) => {
+    const page = await openGame();
+    const r = await page.evaluate(async (PAD) => {
+      const { Car } = await import('/src/physics.js');
+      const { VEHICLES, buildVehicle } = await import('/src/vehicles.js');
+      const pad = eval(PAD);
+      const jump = (pitch0, ctl) => {
+        const car = new Car(VEHICLES[0], pad(), buildVehicle(VEHICLES[0]));
+        car.placeAt({ x: 0, z: 0, h: 0, yaw: 0 });
+        car.pos.y = 2; car.vel.set(0, 4, 20); car.grounded = false; car.pitch = pitch0; car.airWheel = 20;
+        let minPitch = pitch0;
+        for (let k = 0; k < 240 && !car.grounded; k++) { Object.assign(car.controls, ctl); car.step(1 / 120); minPitch = Math.min(minPitch, car.pitch); }
+        return { speed: car.forwardSpeed, miss: car.landMiss, minPitch };
+      };
+      return { level: jump(0, { throttle: 0.6 }), noseUp: jump(0.8, {}), brake: jump(0.3, { brake: 1 }) };
+    }, PAD);
+    assert.ok(r.brake.minPitch < 0, `brake in the air should tip the nose down (lowest pitch ${r.brake.minPitch.toFixed(2)})`);
+    assert.ok(r.level.speed > 19, `level landing kept ${r.level.speed.toFixed(1)} of 20 m/s`);
+    assert.ok(r.noseUp.speed < r.level.speed - 2, `nose-high landing ${r.noseUp.speed.toFixed(1)} vs level ${r.level.speed.toFixed(1)}`);
+  });
+
+  test('mass: heavy trucks need longer to stop than light cars', async ({ openGame, assert }) => {
+    const page = await openGame();
+    const r = await page.evaluate(async (PAD) => {
+      const { Car } = await import('/src/physics.js');
+      const { VEHICLES, buildVehicle } = await import('/src/vehicles.js');
+      const pad = eval(PAD);
+      const stop = (id) => {
+        const v = VEHICLES.find((x) => x.id === id), car = new Car(v, pad(), buildVehicle(v));
+        car.placeAt({ x: 0, z: 0, h: 0, yaw: 0 }); car.vel.set(0, 0, 25);
+        for (let k = 0; k < 600 && car.forwardSpeed > 0.5; k++) { car.controls.brake = 1; car.step(1 / 120); }
+        return car.pos.z;
+      };
+      return { kart: stop('kart'), touring: stop('touring'), firetruck: stop('firetruck') };
+    }, PAD);
+    assert.ok(r.kart < r.touring && r.touring < r.firetruck, `stopping distances: kart ${r.kart.toFixed(1)}, touring ${r.touring.toFixed(1)}, fire engine ${r.firetruck.toFixed(1)}`);
+  });
 };

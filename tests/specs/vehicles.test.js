@@ -11,6 +11,7 @@ module.exports = ({ test }) => {
         ids.add(v.id);
         for (const k of ['name', 'kind', 'body', 'color', 'accent', 'rim', 'maxSpeed', 'accel', 'grip', 'steer', 'offroad', 'wheelR', 'wheelW', 'wheelbase', 'track', 'ride']) if (v[k] == null) out.push(`${v.id}: missing ${k}`);
         if (!(v.offroad >= 0 && v.offroad <= 1)) out.push(`${v.id}: offroad ${v.offroad} outside 0..1`);
+        if (!['rwd', 'fwd', '4wd'].includes(v.drive)) out.push(`${v.id}: drive '${v.drive}' is not rwd, fwd or 4wd`);
         for (const [k, x] of Object.entries(vehicleStats(v))) if (!(x >= 0 && x <= 1.0001)) out.push(`${v.id}: stat ${k} = ${x.toFixed(2)} outside 0..1`);
       }
       if (VEHICLES.length < 12) out.push(`only ${VEHICLES.length} vehicles`);

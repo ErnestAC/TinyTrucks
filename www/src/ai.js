@@ -50,14 +50,15 @@ export class AIDriver {
     }
     // Corner speed from the car's own grip limit: v = sqrt(aLat * radius), checked near and far
     const latMax = car.latMax || 12 + car.spec.grip;
+    const brake = (car.brakeDecel || 34) * 0.76;
     let vCorner = Infinity;
     for (const d of [0, 6, 12, 20, 30, 42]) {
       const span = 10;
       const ang = Math.abs(tr.turnAhead(s + d, span));
       const radius = span / Math.max(0.01, ang);
       const vc = Math.sqrt(latMax * radius) * 0.97;
-      // can we brake down to vc in distance d? (braking ~26 m/s²)
-      vCorner = Math.min(vCorner, Math.sqrt(vc * vc + 2 * 26 * d));
+      // can we brake down to vc in distance d? (with a margin on this car's brakes)
+      vCorner = Math.min(vCorner, Math.sqrt(vc * vc + 2 * brake * d));
     }
     const targetSpeed = Math.min(car.spec.maxSpeed * car.speedMul, vCorner) * this.skill * band;
 
@@ -75,6 +76,14 @@ export class AIDriver {
     else { c.throttle = 0.3; c.brake = 0; }
     // pointing the wrong way? slow down to turn around
     if (Math.abs(err) > 1.2) { c.throttle = 0.5; c.steer = err > 0 ? -1 : 1; }
+    // in the air: land level with the ground ahead. Braking the wheels drops the nose.
+    if (!car.grounded) {
+      const a = tr.pointAt(s + speed * 0.25, 0, this._p).h, b = tr.pointAt(s + speed * 0.25 + 1, 0, this._p).h;
+      const nose = car.pitch + car.pitchRate * 0.15 - Math.atan(b - a);
+      c.brake = nose > 0.12 ? 1 : 0;
+      c.throttle = c.brake ? 0 : 1;
+      c.steer = 0;
+    }
 
     // Stuck detection
     if (car.speed < 1.2 && c.throttle > 0.5 && car.grounded) this.stuck += dt;

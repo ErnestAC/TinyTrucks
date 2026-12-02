@@ -11,6 +11,8 @@ import { CRAWLERS, buildCrawler, crawlerStats } from './crawlers.js';
 import { Rig } from './crawlphysics.js';
 import { CrawlRun, CrawlPilot, PENALTY, GHOST_DT } from './crawlrun.js';
 
+const DRIVE_LABEL = { rwd: 'Rear drive', fwd: 'Front drive', '4wd': '4WD' };
+
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const fmt = (t) => {
@@ -331,12 +333,12 @@ function startRaceMP(race, players, myId) {
 }
 
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
-/** Compact snapshot of the local car: [x,y,z, yaw, vx,vy,vz, steer, progress, laps, grounded, slip, handbrake]. */
+/** Compact snapshot of the local car: [x,y,z, yaw, vx,vy,vz, steer, progress, laps, grounded, slip, handbrake, pitch]. */
 function localState() {
   const p = S.player;
   if (!p || !S.mpRace) return null;
   return [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z), r3(p.yaw), r2(p.vel.x), r2(p.vel.y), r2(p.vel.z), r3(p.steerAngle),
-    Math.round(p.progress * 10) / 10, p.lapsDone, p.grounded ? 1 : 0, Math.round(p.slip * 10) / 10, p.controls.handbrake ? 1 : 0];
+    Math.round(p.progress * 10) / 10, p.lapsDone, p.grounded ? 1 : 0, Math.round(p.slip * 10) / 10, p.controls.handbrake ? 1 : 0, r3(p.pitch)];
 }
 
 const remoteCar = (id) => S.cars.find((c) => c.remote && c.netId === id);
@@ -397,6 +399,9 @@ function updateRemote(c, dt) {
     c.slip = latest[11];
     c.controls.handbrake = !!latest[12];
     c.controls.brake = 0;
+    // pitch (sent from v0.8; older peers leave it out): drives the car's angle in the air
+    c.pitch = st.length > 13 && b?.s.length > 13 ? lerp(13) : latest[13] ?? 0;
+    c.airWheel = c.forwardSpeed;
   }
   const pr = S.track.project(c.pos.x, c.pos.z, c.hint, c.pos.y);
   c.hint = pr.i;
@@ -1077,7 +1082,7 @@ function refreshMenu() {
   drawThumb('car-thumb', paintedThumb(v, S.carIdx) || menuThumbs[S.carIdx]);
   drawThumb('track-thumb', trackThumbs[S.trackIdx]);
   $('car-name').textContent = v.name;
-  $('car-kind').textContent = v.kind;
+  $('car-kind').textContent = `${v.kind} · ${DRIVE_LABEL[v.drive] ?? '4WD'}`;
   $('car-count').textContent = `${S.carIdx + 1} / ${VEHICLES.length}`;
   $('track-name').textContent = t.name;
   $('track-desc').textContent = t.desc;

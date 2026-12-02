@@ -1,8 +1,8 @@
 {
   "name": "tiny-trucks",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
-  "description": "3D radio-controlled car racing \u2014 web and Android",
+  "description": "3D radio-controlled car racing — web and Android",
   "scripts": {
     "start": "node server.js",
     "build:web": "node tools/build-web.js",
