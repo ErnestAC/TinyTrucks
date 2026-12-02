@@ -11,7 +11,8 @@
     "android:build": "npm run android:sync && cd android && ./gradlew assembleDebug",
     "android:install": "adb install -r android/app/build/outputs/apk/debug/app-debug.apk && adb shell am start -n com.tinytrucks.game/.MainActivity",
     "android:dist": "npm run android:build && node tools/dist-android.js",
-    "test": "node tests/run.js"
+    "test": "node tests/run.js",
+    "test:fast": "node tests/run.js --fast"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

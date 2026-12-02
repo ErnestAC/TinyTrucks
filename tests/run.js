@@ -2,6 +2,7 @@
 // Tiny Trucks test runner.
 //   npm test                 run everything
 //   npm test -- vehicles     run spec files whose name contains "vehicles"
+//   npm run test:fast        skip the slow tests (those that ask for more than the default 5 min)
 //
 // Starts the game's static server and a local PeerJS broker (so multiplayer tests run offline),
 // launches headless Chromium (playwright-core; `npx playwright-core install chromium` if missing)
@@ -14,6 +15,8 @@ const { chromium } = require('playwright-core');
 
 const root = path.join(__dirname, '..');
 const filters = process.argv.slice(2).filter((a) => !a.startsWith('-'));
+const fast = process.argv.includes('--fast');
+const DEFAULT_TIMEOUT = 300000;
 
 const freePort = () => new Promise((resolve) => {
   const s = net.createServer().listen(0, () => { const { port } = s.address(); s.close(() => resolve(port)); });
@@ -42,6 +45,7 @@ async function main() {
   const files = fs.readdirSync(path.join(__dirname, 'specs')).filter((f) => f.endsWith('.test.js')).sort()
     .filter((f) => !filters.length || filters.some((x) => f.includes(x)));
   const results = [];
+  let skipped = 0;
   const t0 = Date.now();
   for (const file of files) {
     const spec = require(path.join(__dirname, 'specs', file));
@@ -49,11 +53,12 @@ async function main() {
     spec({ test: (name, fn, opts = {}) => tests.push({ name, fn, opts }) });
     console.log(`\n▶ ${file}`);
     for (const t of tests) {
+      if (fast && (t.opts.timeout || DEFAULT_TIMEOUT) > DEFAULT_TIMEOUT) { skipped++; console.log(`  - ${t.name} (slow: skipped)`); continue; }
       const start = Date.now();
       try {
         await Promise.race([
           t.fn(lib),
-          new Promise((_, rej) => setTimeout(() => rej(new Error(`timed out after ${(t.opts.timeout || 300000) / 1000} s`)), t.opts.timeout || 300000)),
+          new Promise((_, rej) => setTimeout(() => rej(new Error(`timed out after ${(t.opts.timeout || DEFAULT_TIMEOUT) / 1000} s`)), t.opts.timeout || DEFAULT_TIMEOUT)),
         ]);
         results.push({ file, name: t.name, ok: true });
         console.log(`  ✔ ${t.name} (${((Date.now() - start) / 1000).toFixed(1)} s)`);
@@ -65,7 +70,7 @@ async function main() {
     await lib.closeAll();
   }
   const failed = results.filter((r) => !r.ok);
-  console.log(`\n${results.length - failed.length}/${results.length} passed in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  console.log(`\n${results.length - failed.length}/${results.length} passed in ${((Date.now() - t0) / 1000).toFixed(0)} s${skipped ? ` (${skipped} slow tests skipped)` : ''}`);
   if (failed.length) console.log('Failed:\n' + failed.map((r) => `  - ${r.file} › ${r.name}`).join('\n'));
   await browser.close();
   web.kill();
