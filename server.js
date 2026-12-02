@@ -20,7 +20,8 @@ function saveOverrides(req, res) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) { res.writeHead(400); return res.end('expected an object'); }
     const src = '// Art edits made with the model editor (editor/, dev machine only), applied when models are built.\n'
       + "// Per vehicle id: parts[`${list}#${index}`] = { m: matrix (16 numbers), c: color, hide: true }\n"
-      + "// and added: [{ list, kind, shape: 'box' | 'cyl' | 'sphere', color, m }].\n"
+      + "// and added: [{ list, kind, shape: 'box' | 'cyl' | 'sphere' | 'part' (a copy of that list's part #src), src, color, m }].\n"
+      + '// A matrix that mirrors (negative determinant) is fine: the faces are turned the right way round.\n'
       + `export default ${JSON.stringify(data, null, 1)};\n`;
     fs.writeFile(OVERRIDES, src, (err) => {
       if (err) { res.writeHead(500); return res.end(String(err)); }

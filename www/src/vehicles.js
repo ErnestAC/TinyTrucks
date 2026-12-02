@@ -7,6 +7,16 @@ import OVERRIDES from './model-overrides.js';
  * PartList can look up its art edits; the editor sets `editMode` to get one mesh per part.
  */
 export const MODEL_EDIT = { model: null, editMode: false, overrides: OVERRIDES };
+/** Reverse every triangle of a non-indexed geometry (for parts placed with a mirroring matrix). */
+function flipWinding(g) {
+  for (const a of Object.values(g.attributes)) {
+    const s = a.itemSize, arr = a.array;
+    for (let v = 0; v < a.count; v += 3) for (let c = 0; c < s; c++) {
+      const i1 = (v + 1) * s + c, i2 = (v + 2) * s + c, tmp = arr[i1];
+      arr[i1] = arr[i2]; arr[i2] = tmp;
+    }
+  }
+}
 const EDIT_SHAPES = {
   box: () => new THREE.BoxGeometry(1, 1, 1),
   cyl: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 16),
@@ -208,7 +218,10 @@ export class PartList {
       parts.push({ kind: p.kind, geo: p.geo, color: o?.c ?? p.color, m: o?.m ? new THREE.Matrix4().fromArray(o.m) : p.m, id, hidden: !!o?.hide, orig: p });
     });
     (ov?.added || []).forEach((a, j) => {
-      if (a.list === label && EDIT_SHAPES[a.shape]) parts.push({ kind: a.kind, geo: EDIT_SHAPES[a.shape](), color: a.color, m: new THREE.Matrix4().fromArray(a.m), id: `${label}+${j}`, added: j });
+      if (a.list !== label) return;
+      // a primitive, or a copy of one of this list's own parts (shape 'part', src = its index)
+      const geo = a.shape === 'part' ? this.parts[a.src]?.geo : EDIT_SHAPES[a.shape]?.();
+      if (geo) parts.push({ kind: a.kind, geo, color: a.color, m: new THREE.Matrix4().fromArray(a.m), id: `${label}+${j}`, added: j });
     });
     if (MODEL_EDIT.editMode) {
       // editor: one mesh per part, carrying its transform so it can be picked and moved
@@ -232,6 +245,7 @@ export class PartList {
       g.clearGroups();
       g.applyMatrix4(p.m);
       for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+      if (p.m.determinant() < 0) flipWinding(g); // a mirrored part would otherwise render inside out
       const c = new THREE.Color(p.color);
       const n = g.attributes.position.count, col = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);

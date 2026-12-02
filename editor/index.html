@@ -81,8 +81,20 @@
         </div>
         <div class="row" style="margin-top:8px">
           <button id="reset" title="Back to how the code builds it">Reset part</button>
-          <button id="dup" title="Copy as a new part">Duplicate</button>
+          <button id="dup" title="Ctrl+D: copy as a new part, nudged sideways">Duplicate</button>
           <button id="del" title="Delete">Delete / hide</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button id="copy" title="Ctrl+C (Ctrl+X cuts)">Copy</button>
+          <button id="paste" title="Ctrl+V: paste in place, in this model or another one">Paste</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <span>Mirror</span>
+          <select id="mirror-axis" title="The model's centre plane to mirror across">
+            <option value="x">left ↔ right</option><option value="z">front ↔ back</option><option value="y">up ↔ down</option>
+          </select>
+          <button id="mirror-copy" title="M: a mirrored copy on the other side">Copy</button>
+          <button id="mirror-flip" title="Shift+M: flip the selected parts themselves">In place</button>
         </div>
         <div class="row" style="margin-top:8px">
           <button id="group" title="Ctrl+G: make the selected parts one group">Group</button>
@@ -114,7 +126,7 @@
       </div>
       <a href="/" class="muted">← back to the game</a>
     </aside>
-    <main id="view"><div id="hint">Click: select · Ctrl+click: add/remove · Alt+click: one part of a group · Ctrl+G group · Drag: orbit · right-drag: pan · wheel: zoom · W/E/R move/rotate/reshape · F focus · Del delete/hide · Ctrl+Z/Y undo/redo</div></main>
+    <main id="view"><div id="hint">Click: select · Ctrl+click: add/remove · Alt+click: one part of a group · Ctrl+G group · Ctrl+C/X/V copy/cut/paste · Ctrl+D duplicate · M mirror copy · Shift+M flip · Drag: orbit · right-drag: pan · wheel: zoom · W/E/R move/rotate/reshape · F focus · Del delete/hide · Ctrl+Z/Y undo/redo</div></main>
   </div>
   <script type="module" src="./editor.js"></script>
 </body>

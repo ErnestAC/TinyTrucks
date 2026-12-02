@@ -1,6 +1,7 @@
 // Art edits made with the model editor (editor/, dev machine only), applied when models are built.
 // Per vehicle id: parts[`${list}#${index}`] = { m: matrix (16 numbers), c: color, hide: true }
-// and added: [{ list, kind, shape: 'box' | 'cyl' | 'sphere', color, m }].
+// and added: [{ list, kind, shape: 'box' | 'cyl' | 'sphere' | 'part' (a copy of that list's part #src), src, color, m }].
+// A matrix that mirrors (negative determinant) is fine: the faces are turned the right way round.
 export default {
  "buggy": {
   "parts": {

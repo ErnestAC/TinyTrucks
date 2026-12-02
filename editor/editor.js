@@ -313,24 +313,11 @@ function wireUI() {
   $('del').onclick = () => deleteSelected();
   $('group').onclick = groupSelected;
   $('ungroup').onclick = ungroupSelected;
-  $('dup').onclick = () => {
-    if (!sel.length) return;
-    const shapes = { BoxGeometry: 'box', CylinderGeometry: 'cyl', SphereGeometry: 'sphere' };
-    const ok = sel.filter((m) => shapes[m.geometry.type]);
-    if (!ok.length) { status('Only boxes, cylinders and spheres can be duplicated.', 'err'); return; }
-    snapshot();
-    const fresh = [];
-    for (const s of ok) {
-      const p = s.userData.part, shape = shapes[s.geometry.type], pp = s.geometry.parameters, m = s.matrix.clone();
-      // bake the geometry's own size into the scale of a unit primitive
-      const dims = shape === 'box' ? [pp.width, pp.height, pp.depth] : shape === 'cyl' ? [pp.radiusBottom * 2, pp.height, pp.radiusBottom * 2] : [pp.radius * 2, pp.radius * 2, pp.radius * 2];
-      m.multiply(new THREE.Matrix4().makeScale(...dims)).premultiply(new THREE.Matrix4().makeTranslation(0.15, 0, 0));
-      ov().added.push({ list: p.list, kind: p.kind, shape, color: p.color, m: m.toArray() });
-      fresh.push(`${p.list}+${ov().added.length - 1}`);
-    }
-    if (ok.length < sel.length) status(`Duplicated ${ok.length} of ${sel.length}: only boxes, cylinders and spheres can be copied.`, 'err');
-    load(modelId, fresh);
-  };
+  $('dup').onclick = () => duplicate();
+  $('copy').onclick = () => copySelected();
+  $('paste').onclick = () => paste();
+  $('mirror-copy').onclick = () => mirrorSelected(true);
+  $('mirror-flip').onclick = () => mirrorSelected(false);
   $('add').onclick = () => {
     snapshot();
     const list = $('add-list').value, g = parts().find((m) => m.userData.part.list === list)?.parent || root;
@@ -367,14 +354,118 @@ function wireUI() {
     else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); $('redo').click(); }
     else if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); save(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'g') { e.preventDefault(); if (e.shiftKey) ungroupSelected(); else groupSelected(); }
+    else if ((e.ctrlKey || e.metaKey) && k === 'c') { e.preventDefault(); copySelected(); }
+    else if ((e.ctrlKey || e.metaKey) && k === 'x') { e.preventDefault(); const n = sel.length; if (copySelected()) { deleteSelected(); status(`Cut ${n} part${n > 1 ? 's' : ''}. Ctrl+V pastes them back.`, 'ok'); } }
+    else if ((e.ctrlKey || e.metaKey) && k === 'v') { e.preventDefault(); paste(); }
+    else if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); duplicate(); }
     else if (e.ctrlKey || e.metaKey) return;
     else if (k === 'w') setMode('translate'); else if (k === 'e') setMode('rotate'); else if (k === 'r') setMode('scale');
     else if (k === 'q') $('space').click();
     else if (k === 'f' && sel.length) { const s = new THREE.Box3(); for (const m of sel) s.expandByObject(m); orbit.target.copy(s.getCenter(new THREE.Vector3())); }
+    else if (k === 'm') mirrorSelected(!e.shiftKey);
     else if (k === 'delete' || k === 'backspace') deleteSelected();
     else if (k === 'escape') setSel([]);
   });
 }
+// ---- copy / paste / mirror ----
+// Parts travel as "added" part specs with their matrix in model space (relative to the model's
+// root), so a paste lands in the same place on the car even when its group sits elsewhere, and
+// works across models. Boxes, cylinders and spheres become unit primitives scaled to size; any
+// other shape is copied as `shape: 'part'`, which reuses one of its own list's parts (so it can
+// only be pasted into the model and group it came from).
+const PRIMS = { BoxGeometry: 'box', CylinderGeometry: 'cyl', SphereGeometry: 'sphere' };
+const toRoot = (obj) => { root.updateMatrixWorld(true); return root.matrixWorld.clone().invert().multiply(obj.matrixWorld); };
+const listParent = (list) => parts().find((m) => m.userData.part.list === list)?.parent || null;
+let clip = (() => { try { return JSON.parse(sessionStorage.getItem('tt-edit-clip')); } catch { return null; } })();
+
+/** A selected mesh as a copyable spec: { list, kind, color, shape, src?, m (model space) }. */
+function specOf(mesh) {
+  const p = mesh.userData.part, mat = mesh.matrix.clone();
+  const out = { list: p.list, kind: p.kind, color: p.color };
+  if (isAdded(p)) {
+    const a = ov().added[p.added];
+    out.shape = a.shape; if (a.shape === 'part') out.src = a.src;
+  } else if (PRIMS[mesh.geometry.type]) {
+    // bake the geometry's own size into the scale of a unit primitive
+    const pp = mesh.geometry.parameters, shape = (out.shape = PRIMS[mesh.geometry.type]);
+    const dims = shape === 'box' ? [pp.width, pp.height, pp.depth] : shape === 'cyl' ? [pp.radiusBottom * 2, pp.height, pp.radiusBottom * 2] : [pp.radius * 2, pp.radius * 2, pp.radius * 2];
+    mat.multiply(new THREE.Matrix4().makeScale(...dims));
+  } else { out.shape = 'part'; out.src = +p.id.split('#')[1]; }
+  mesh.parent.updateMatrixWorld(true);
+  out.m = toRoot(mesh.parent).multiply(mat).toArray();
+  return out;
+}
+
+function copySelected() {
+  if (!sel.length) return false;
+  clip = { model: modelId, items: sel.map(specOf) };
+  sessionStorage.setItem('tt-edit-clip', JSON.stringify(clip));
+  status(`Copied ${sel.length} part${sel.length > 1 ? 's' : ''}. Ctrl+V pastes (here or in another model).`, 'ok');
+  return true;
+}
+
+/**
+ * Add parts from specs (matrices in model space), optionally transformed first (in model space).
+ * Returns how many could not be placed.
+ */
+function addSpecs(items, fromModel, xf = null) {
+  const lists = [...new Set(parts().map((m) => m.userData.part.list))], fresh = [];
+  let skipped = 0;
+  for (const it of items) {
+    // same group if this model has it, else the first group (the body, for most models)
+    const list = lists.includes(it.list) ? it.list : lists[0];
+    if (it.shape === 'part' && (fromModel !== modelId || list !== it.list)) { skipped++; continue; }
+    const parent = listParent(list) || root;
+    const mRoot = new THREE.Matrix4().fromArray(it.m);
+    if (xf) mRoot.premultiply(xf);
+    const local = toRoot(parent).invert().multiply(mRoot);
+    const a = { list, kind: it.kind, shape: it.shape, color: it.color, m: local.toArray().map((v) => Math.round(v * 1e5) / 1e5) };
+    if (it.shape === 'part') a.src = it.src;
+    ov().added.push(a);
+    fresh.push(`${list}+${ov().added.length - 1}`);
+  }
+  if (fresh.length) load(modelId, fresh);
+  return { placed: fresh.length, skipped };
+}
+
+function paste() {
+  if (!clip?.items?.length) { status('Nothing copied yet: select parts and press Ctrl+C.', 'err'); return; }
+  snapshot();
+  const { placed, skipped } = addSpecs(clip.items, clip.model);
+  if (!placed) { undo.pop(); status('Those parts are custom shapes: they can only be pasted into the model they came from.', 'err'); return; }
+  status(`Pasted ${placed} part${placed > 1 ? 's' : ''} in place (move them with the gizmo).` + (skipped ? ` ${skipped} custom shape${skipped > 1 ? 's' : ''} only paste into ${clip.model}.` : ''), skipped ? 'err' : 'ok');
+}
+
+function duplicate() {
+  if (!sel.length) return;
+  snapshot();
+  const { placed } = addSpecs(sel.map(specOf), modelId, new THREE.Matrix4().makeTranslation(0.15, 0, 0));
+  status(`Duplicated ${placed} part${placed > 1 ? 's' : ''}.`, 'ok');
+}
+
+/** Model-space mirror for the chosen plane (+x is the model's left, +z its front). */
+const mirrorMatrix = () => { const ax = $('mirror-axis').value; return new THREE.Matrix4().makeScale(ax === 'x' ? -1 : 1, ax === 'y' ? -1 : 1, ax === 'z' ? -1 : 1); };
+
+/** Mirror the selection: as new parts on the other side (copy), or flip the parts themselves. */
+function mirrorSelected(copy) {
+  if (!sel.length) return;
+  const S = mirrorMatrix(), plane = { x: 'left ↔ right', y: 'up ↔ down', z: 'front ↔ back' }[$('mirror-axis').value];
+  snapshot();
+  if (copy) {
+    const { placed } = addSpecs(sel.map(specOf), modelId, S);
+    status(`Mirrored ${placed} part${placed > 1 ? 's' : ''} (${plane}) as new parts.`, 'ok');
+    return;
+  }
+  for (const m of sel) {
+    const P = toRoot(m.parent);
+    m.updateMatrix();
+    P.clone().invert().multiply(S).multiply(P).multiply(m.matrix).decompose(m.position, m.quaternion, m.scale);
+    m.updateMatrixWorld();
+  }
+  commit(sel);
+  status(`Flipped ${sel.length} part${sel.length > 1 ? 's' : ''} (${plane}).`, 'ok');
+}
+
 function setMode(mode) { gizmo.setMode(mode); for (const b of document.querySelectorAll('[data-mode]')) b.classList.toggle('on', b.dataset.mode === mode); }
 function deleteSelected() {
   if (!sel.length) return;
