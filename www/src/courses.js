@@ -10,6 +10,7 @@ import { Track } from './tracks.js';
 // ---------------------------------------------------------------------------
 
 const CELL = 0.25;          // heightfield spacing (game metres)
+const POOL_Y = -0.34;       // waterline of tide-pool courses
 const MARGIN = 14;          // heightfield extends this far past the trail
 const BLEND = 4;            // the outer band flattens to the apron level
 
@@ -103,7 +104,7 @@ export const COURSES = [
     sky: [0xd9dde2, 0xd9dde2], fog: 0xc4c8cc, hemi: [0xf0f4f8, 0x5a5e62, 1.3], sun: { color: 0xf6f8ff, intensity: 2.1, dir: [15, 70, 25] },
   },
   {
-    id: 'beach', name: 'Driftwood Beach', theme: 'beach', difficulty: 2, water: true,
+    id: 'beach', name: 'Driftwood Beach', theme: 'beach', difficulty: 2, water: 'pools',
     desc: 'Soft sand, tide pools, wet stones and bleached driftwood.',
     trail: [[0, 0], [3, 13], [-3, 25], [4, 36], [17, 40], [27, 33], [28, 21], [39, 14], [51, 19], [54, 32]],
     gates: [G('logs', { r: 0.26 }), G('rocks', { n: 8, h: 0.4 }), G('stones', { n: 10, h: 0.42 }), G('log', { r: 0.3 }), G('sidehill', { deg: 16 }),
@@ -297,7 +298,19 @@ export class Course {
     const rise = def.rise || 0;
     // the canyon climbs from start to finish: progress measured along the start -> end axis
     const ax = this.x[0], az = this.z[0], ex = this.x[this.N - 1] - ax, ez = this.z[this.N - 1] - az, el2 = ex * ex + ez * ez;
-    const amp = def.water ? 0.4 : 1; // the creek bed is flatter, so the water depth is predictable
+    const amp = def.water ? 0.4 : 1; // water courses are flatter, so the water depth is predictable
+    // water: true = the trail runs down a flooded creek channel; 'pools' = dry ground with a few
+    // tide pools between the gates (some across the line, some to one side)
+    const channel = def.water === true, pools = [];
+    if (def.water === 'pools') {
+      const R = rng(def.id.length * 131 + 7); // own stream: the gates and rocks stay where they were
+      const gap = this.length / (def.gates.length + 0.6);
+      for (let k = 0; k < def.gates.length - 1; k++) {
+        if (R() < 0.35) continue;
+        const r = 2.2 + R() * 1.4, p = this.pointAt(gap * (k + 1.5) + (R() - 0.5) * gap * 0.3, (R() - 0.5) * this.half * 1.1);
+        pools.push({ x: p.x, z: p.z, r, depth: 0.14 + R() * 0.14 }); // water depth at the middle
+      }
+    }
     const base = (x, z) => {
       if (indoor) return 0;
       let h = ((n1(x / 9, z / 9) - 0.5) * 1.2 + (n2(x / 3.5, z / 3.5) - 0.5) * 0.35) * amp;
@@ -319,11 +332,17 @@ export class Course {
       h[k] = this._near(x, z, baseC);
       tint[k] = this._near(x, z, tintC);
       // creek: the trail runs down a shallow channel
-      if (def.water) h[k] -= 0.55 * (1 - smooth(this.half * 0.45, this.half * 1.25, d));
+      if (channel) h[k] -= 0.55 * (1 - smooth(this.half * 0.45, this.half * 1.25, d));
+      for (const q of pools) {
+        const dq = Math.hypot(x - q.x, z - q.z);
+        if (dq < q.r) h[k] += (Math.min(h[k], POOL_Y - q.depth) - h[k]) * (1 - smooth(q.r * 0.45, q.r, dq));
+      }
       // worn tyre path along the trail
       mat[k] = !indoor && d < 1.6 + this._near(x, z, wearC) * 0.8 ? 4 : 0;
     }
-    if (def.water) this.waterY = -0.22;
+    // pools: the waterline sits just under the lowest dry sand, so only the pools hold water
+    if (def.water) this.waterY = channel ? -0.22 : POOL_Y;
+    this.pools = pools;
     const g = this.gates = [];
     const n = def.gates.length, gap = this.length / (n + 0.6);
     for (let k = 0; k < n; k++) {
@@ -351,6 +370,13 @@ export class Course {
         const p = this.pointAt(s, lat);
         if (this.nearest(p.x, p.z).d < this.half + 1.2) continue;
         this._rock(p.x, p.z, 0.6 + R() * 1.6, 0.4 + R() * (th === 'canyon' ? 2.6 : 1.3), R, th === 'creek');
+      }
+    }
+    // tide pools: everywhere else stays dry sand (noise lows and dug gates bottom out above the water)
+    if (pools.length) {
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+        const k = j * nx + i, x = this.x0 + i * CELL, z = this.z0 + j * CELL;
+        if (h[k] < POOL_Y + 0.04 && !pools.some((q) => Math.hypot(x - q.x, z - q.z) < q.r)) h[k] = POOL_Y + 0.04;
       }
     }
     // flatten the outer band to one level so the apron meets it
@@ -683,7 +709,7 @@ export class Course {
       const is = [], js = [];
       for (let i = ci; i < i1; i += st) is.push(i); is.push(i1);
       for (let j = cj; j < j1; j += st) js.push(j); js.push(j1);
-      const W = is.length, H = js.length, nv = W * H + 2 * (W + H) * 2;
+      const W = is.length, H = js.length, nv = W * H + 8 * (W + H); // grid + 4 skirt vertices per edge segment
       const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), colA = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
       let v = 0;
       const put = (i, j, dy = 0) => {

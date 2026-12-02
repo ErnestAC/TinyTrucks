@@ -117,4 +117,22 @@ module.exports = ({ test }) => {
     });
     assert.deepEqual(report, [], 'wheel/body intersections:\n' + report.join('\n'));
   }, { timeout: 900000 });
+
+  test('course terrain chunks only reference vertices they have (else the GPU skips them)', async ({ openGame, assert }) => {
+    const page = await openGame();
+    const bad = await page.evaluate(async () => {
+      const { COURSES, Course } = await import('/src/courses.js');
+      const out = [];
+      for (const def of COURSES) {
+        const g = new Course(def)._terrainMesh();
+        g.children.forEach((m, n) => {
+          const count = m.geometry.attributes.position.count;
+          let max = 0; for (const i of m.geometry.index.array) if (i > max) max = i;
+          if (max >= count) out.push(`${def.id} chunk ${n}: index ${max} >= ${count} vertices`);
+        });
+      }
+      return out;
+    });
+    assert.deepEqual(bad, []);
+  });
 };
