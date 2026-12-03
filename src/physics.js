@@ -42,6 +42,13 @@ const CATCH = 5;              // ... extra while the rear slides (not with the h
 const AIR_REACT = 0.055;      // pitch rate (rad/s) per m/s of wheel-speed change
 const AIR_LEVEL = 3;          // pull toward the flight path (rad/s² per rad)
 const LAND_TOLERANCE = 0.25;  // landing this far (rad) off the ground's angle costs nothing
+// Rolling over: a hard side-on slam (wall or car) or landing a jump far off the ground's angle
+// starts a tumble, simulated as a rigid box until it settles. Tall, narrow vehicles go over
+// sooner: the side-hit speed needed is TIP_SPEED x (half track / centre-of-gravity height).
+const TIP_SPEED = 11;         // m/s of sideways hit per unit of that ratio (a square-on hit needs ~1.8x)
+const TIP_LAND = 0.85;        // landing this far (rad) off the ground's angle, hard, flips the car
+const RIGHT_TIME = 0.75;      // seconds to hop back onto the wheels after coming to rest off them
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 
 /** Tyre force curve: 0 at no slip, 1 at the peak slip angle (x = 1), easing down past it. */
 function tyre(x, falloff) {
@@ -88,6 +95,11 @@ export class Car {
     this.yawK2 = this.cgA * this.cgB * (0.85 + 0.2 * this.mass);
     // peak slip angle: grippy tyres bite sooner, soft / tall ones are more progressive
     this.slipPeak = clamp(0.2 - spec.grip * 0.007, 0.1, 0.17);
+    // body box for tumbling: roof height from the model when there is one
+    let top = spec.wheelR * 2 + 0.45;
+    if (model?.root?.children?.length) { const b = new THREE.Box3().setFromObject(model.root); if (Number.isFinite(b.max.y)) top = b.max.y - model.root.position.y; }
+    this.topY = clamp(top, spec.wheelR * 2, 2.5);
+    this.tipSpeed = Math.max(11, TIP_SPEED * (spec.track / 2) / this.cgH);
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
     this.controls = { steer: 0, throttle: 0, brake: 0, handbrake: false };
@@ -124,6 +136,8 @@ export class Car {
     this.airWheel = 0;   // wheel surface speed in the air (m/s)
     this.wheelSpin = 0;
     this.lastGround = 0;
+    this.roll = 0;       // body roll (rad, + = left side up): only while tumbling / from the network
+    this.tumble = null;  // rigid-body state while rolling over
   }
 
   placeAt(p) {
@@ -135,6 +149,7 @@ export class Car {
     this.hint = pr.i;
     this.lastGround = pr.h;
     this.pitch = 0; this.pitchRate = 0;
+    this.tumble = null; this.roll = 0;
     // grid slots sit just before the line, i.e. still on the "previous" lap
     this.lap = pr.s > this.track.length / 2 ? -1 : 0;
     this.progress = this.lap * this.track.length + pr.s;
@@ -152,12 +167,14 @@ export class Car {
     this.hint = pr.i;
     this.lastGround = p.h;
     this.pitch = 0; this.pitchRate = 0;
+    this.tumble = null; this.roll = 0;
   }
 
   get speed() { return Math.hypot(this.vel.x, this.vel.z); }
   get forwardSpeed() { return this.vel.x * Math.sin(this.yaw) + this.vel.z * Math.cos(this.yaw); }
 
   step(dt) {
+    if (this.tumble) { this._tumbleStep(dt); return; }
     const s = this.spec, tr = this.track, c = this.controls;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const rx = -fz, rz = fx;
@@ -327,6 +344,13 @@ export class Car {
         this.vel.x = fx2 * vF1 - fz2 * vR0 * keep;
         this.vel.z = fz2 * vF1 + fx2 * vR0 * keep;
         this.landMiss = miss;
+        if (miss > TIP_LAND && impact > 5) {
+          // nose- or tail-first into the ground: over it goes, end over end
+          this.pos.y = ground;
+          this._startTumble(0, 0);
+          this.events.push({ type: 'land', strength: impact * 1.5 });
+          return;
+        }
         const hit = impact * (1 + Math.max(0, miss - LAND_TOLERANCE));
         if (hit > 3) {
           this.events.push({ type: 'land', strength: hit });
@@ -374,10 +398,166 @@ export class Car {
   }
 
   /**
+   * Start rolling over. (dx, dz): a sideways shove at wheel height of `dv` m/s (wall slam, car
+   * hit) that tips the car toward that side; (0, 0) keeps the car's own pitch rate (a bad landing).
+   */
+  _startTumble(dx, dz, dv = 0) {
+    const s = this.spec, cg = this.cgH;
+    const q = new THREE.Quaternion().setFromEuler(_e.set(-this.pitch, this.yaw, this.roll, 'YXZ'));
+    const up = _a.set(0, 1, 0).applyQuaternion(q), left = _b.set(1, 0, 0).applyQuaternion(q);
+    // angular velocity: the yaw spin, the pitch rate (nose up = about -x) and the tip
+    const w = new THREE.Vector3().addScaledVector(up, this.yawRate).addScaledVector(left, -this.pitchRate * 0.8);
+    if (dv > 0) {
+      const over = dv / this.tipSpeed; // 1 at the threshold
+      w.add(_c.crossVectors(up, _c.set(dx, 0, dz)).multiplyScalar(3.2 + 2.6 * (over - 1)));
+      this.vel.y = Math.max(this.vel.y, 2.5 + 1.2 * over);
+    }
+    const com = new THREE.Vector3(0, cg, 0).applyQuaternion(q).add(this.pos);
+    // inverse inertia of the body box (unit mass), about its own axes
+    const W = this.halfWidth * 2, H = this.topY, L = this.halfLen * 2;
+    const Iinv = new THREE.Vector3(12 / (H * H + L * L), 12 / (W * W + L * L), 12 / (W * W + H * H));
+    // contact points (model coords): the wheels' footprint, the shoulders and a narrower roof
+    const hw = this.halfWidth, hl = this.halfLen, pts = [];
+    for (const x of [-1, 1]) for (const z of [-1, 1]) {
+      pts.push([x * hw * 0.92, 0.02, z * hl * 0.85], [x * hw, H * 0.5, z * hl * 0.9], [x * hw * 0.7, H, z * hl * 0.55]);
+    }
+    this.tumble = { q, w, com, Iinv, pts, t: 0, rest: 0, right: null, hint: this.hint };
+    this.grounded = false;
+    this.slip = this.spinSlip = 0;
+    this.events.push({ type: 'tumble', strength: dv });
+    this._tumblePose();
+  }
+
+  /** Rigid-body tumble: gravity, box corners against the ground and the walls, until it settles. */
+  _tumbleStep(dt) {
+    const T = this.tumble, tr = this.track, q = T.q, w = T.w, com = T.com, v = this.vel;
+    T.t += dt;
+    if (T.right) {
+      // back onto the wheels: a little hop while the body turns upright
+      const R = T.right, k = Math.min(1, (R.t += dt) / RIGHT_TIME), e = k * k * (3 - 2 * k);
+      q.slerpQuaternions(R.q0, R.q1, e);
+      const g = tr.project(com.x, com.z, T.hint);
+      T.hint = g.i;
+      com.y = Math.max(R.y0 + (g.h + this.cgH - R.y0) * e, g.h + this.cgH) + Math.sin(Math.PI * k) * 0.55;
+      v.set(v.x * 0.9, 0, v.z * 0.9);
+      com.x += v.x * dt; com.z += v.z * dt;
+      if (k >= 1) return this._endTumble();
+      this._tumblePose();
+      return;
+    }
+    const n = 4, h = dt / n, Ii = (x) => { // world-space inverse inertia times x
+      _q.copy(q).invert();
+      return x.applyQuaternion(_q).multiply(T.Iinv).applyQuaternion(q);
+    };
+    let touching = false, hitJ = 0;
+    for (let it = 0; it < n; it++) {
+      v.y -= GRAVITY * h;
+      let deepest = 0;
+      for (const [px, py, pz] of T.pts) {
+        const r = _a.set(px, py - this.cgH, pz).applyQuaternion(q);
+        const x = com.x + r.x, y = com.y + r.y, z = com.z + r.z;
+        const g = tr.project(x, z, T.hint).h;
+        if (y >= g) continue;
+        touching = true;
+        deepest = Math.max(deepest, g - y);
+        // velocity of the point; impulse along +y with restitution, then friction
+        const vy = _b.copy(w).cross(r).add(v).y;
+        if (vy < 0) {
+          const rn = _c.copy(r).cross(_b.set(0, 1, 0)), kN = 1 + Ii(rn.clone()).dot(rn);
+          const e = vy < -4 ? 0.28 : 0;
+          const j = (-(1 + e) * vy) / kN;
+          v.y += j;
+          w.add(Ii(_c.copy(r).cross(_b.set(0, j, 0))));
+          // sliding friction on the bodywork, capped by the normal impulse
+          const vp2 = _b.copy(w).cross(r).add(v), vt = Math.hypot(vp2.x, vp2.z);
+          if (vt > 1e-4) {
+            const dir = new THREE.Vector3(-vp2.x / vt, 0, -vp2.z / vt), rd = _c.copy(r).cross(dir), kT = 1 + Ii(rd.clone()).dot(rd);
+            const jt = Math.min(vt / kT, 0.55 * j);
+            v.addScaledVector(dir, jt);
+            w.add(Ii(_c.copy(r).cross(dir.multiplyScalar(jt))));
+          }
+          hitJ = Math.max(hitJ, j);
+        }
+      }
+      com.y += deepest * 0.8;
+      w.multiplyScalar(1 - 0.25 * h);
+      if (w.length() > 16) w.setLength(16);
+      com.addScaledVector(v, h);
+      const wl = w.length();
+      if (wl > 1e-6) { _q.setFromAxisAngle(_a.copy(w).multiplyScalar(1 / wl), wl * h); q.premultiply(_q).normalize(); }
+    }
+    if (hitJ > 3) this.events.push({ type: 'hit', strength: hitJ * 1.4 });
+    // walls: keep the centre a body half-width inside, bounce off them
+    const p = tr.project(com.x, com.z, T.hint);
+    T.hint = p.i;
+    const lim = tr.wall - this.halfWidth;
+    if (Math.abs(p.lat) > lim) {
+      const side = Math.sign(p.lat), nx = -p.tz * side, nz = p.tx * side, pen = Math.abs(p.lat) - lim;
+      com.x -= nx * pen; com.z -= nz * pen;
+      const vn = v.x * nx + v.z * nz;
+      if (vn > 0) { v.x -= nx * vn * 1.3; v.z -= nz * vn * 1.3; w.multiplyScalar(0.8); }
+    }
+    if (com.y < p.h - 1) com.y = p.h + this.cgH; // never fall through the world
+    // settled? on its wheels it drives on; anywhere else it hops back over after a moment
+    const up = _a.set(0, 1, 0).applyQuaternion(q);
+    T.rest = touching && this.speed < 1.5 && Math.abs(v.y) < 1.5 && w.length() < 1.6 ? T.rest + dt : 0;
+    if (T.rest > 0.25 && up.y > 0.85) return this._endTumble();
+    if ((T.rest > 0.45 && up.y <= 0.85) || T.t > 6) {
+      const f = _b.set(0, 0, 1).applyQuaternion(q);
+      // keep the heading the car was pointing (or its travel, if the nose points up or down)
+      const yaw = Math.hypot(f.x, f.z) > 0.3 ? Math.atan2(f.x, f.z) : this.yaw;
+      T.right = { t: 0, q0: q.clone(), q1: new THREE.Quaternion().setFromAxisAngle(_c.set(0, 1, 0), yaw), y0: com.y };
+      this.events.push({ type: 'righted' });
+    }
+    this._tumblePose();
+  }
+
+  /** Root position, heading (eased: the cameras follow it), pitch and roll from the tumble body. */
+  _tumblePose() {
+    const T = this.tumble;
+    this.pos.set(0, -this.cgH, 0).applyQuaternion(T.q).add(T.com);
+    (T.root ||= new THREE.Vector3()).copy(this.pos);
+    _e.setFromQuaternion(T.q, 'YXZ');
+    this.pitch = -_e.x; this.roll = _e.z; this.poseYaw = _e.y;
+    const f = _a.set(0, 0, 1).applyQuaternion(T.q);
+    if (Math.hypot(f.x, f.z) > 0.3) {
+      let d = Math.atan2(f.x, f.z) - this.yaw;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.yaw += d * 0.1;
+    }
+    const p = this.track.project(this.pos.x, this.pos.z, this.hint);
+    this.hint = p.i;
+    this._progress(p);
+  }
+
+  _endTumble() {
+    const T = this.tumble, f = _a.set(0, 0, 1).applyQuaternion(T.q);
+    this.yaw = Math.atan2(f.x, f.z);
+    this.tumble = null;
+    this.roll = 0; this.pitch = 0; this.pitchRate = 0; this.poseYaw = undefined;
+    this.yawRate = 0;
+    const p = this.track.project(T.com.x, T.com.z, this.hint);
+    this.hint = p.i;
+    this.pos.set(T.com.x, p.h, T.com.z);
+    this.vel.y = 0;
+    this.lastGround = p.h;
+    this.grounded = true;
+    this.airTime = 0;
+    this.events.push({ type: 'land', strength: 4 });
+    this._walls(p);
+    this._progress(p);
+  }
+
+  /**
    * Re-seat the car after something other than its own physics step moved it (car-to-car
    * collisions): never inside the ground (e.g. shoved back into a ramp) or outside the walls.
    */
   settle() {
+    if (this.tumble) { // shoved while rolling: move the body by the same amount
+      const T = this.tumble;
+      T.com.x += this.pos.x - T.root.x; T.com.z += this.pos.z - T.root.z; T.root.copy(this.pos);
+      return;
+    }
     const p = this.track.project(this.pos.x, this.pos.z, this.hint);
     this.hint = p.i;
     if (this.pos.y < p.h) {
@@ -414,6 +594,10 @@ export class Car {
         this.vel.x *= k; this.vel.z *= k;
       }
       if (vn > 4) this.events.push({ type: 'hit', strength: vn });
+      // slammed in sideways: the wheels trip and the car barrels back off the wall
+      // (nose first, it flips back over its tail instead)
+      const sideOn = Math.abs(-fz * nx + fx * nz), hard = vn * (0.55 + 0.45 * sideOn);
+      if (this.grounded && hard > this.tipSpeed) { this._startTumble(-nx, -nz, hard); return; }
       // gently turn the car to follow the wall instead of sticking into it
       const along = Math.atan2(p.tx, p.tz);
       const fwd = this.forwardSpeed >= 0 ? along : along + Math.PI;
@@ -439,8 +623,17 @@ export class Car {
     const m = this.model, s = this.spec, tr = this.track;
     if (m.animate) m.animate(performance.now() / 1000);
     m.root.position.copy(this.pos);
+    if (this.tumble) {
+      m.root.quaternion.copy(this.tumble.q);
+      m.body.rotation.set(0, 0, 0);
+      this.wheelSpin += this.airWheel * 0.97 * dt / s.wheelR;
+      this.airWheel *= Math.exp(-dt);
+      for (const w of m.wheels) { w.spin.rotation.x = this.wheelSpin; w.pivot.position.y = (w.r || s.wheelR) - 0.06; }
+      return;
+    }
     m.root.rotation.order = 'YXZ';
-    m.root.rotation.y = this.yaw;
+    m.root.rotation.y = this.poseYaw ?? this.yaw;
+    m.root.rotation.z += (this.roll - m.root.rotation.z) * clamp(dt * 18, 0, 1);
 
     // Ground-following pitch/roll from heights under the wheels
     let pitch = 0;
@@ -540,6 +733,12 @@ function collidePair(a, b, onHit, onlyA = false) {
     b.yawRate += Math.max(-3, Math.min(3, (j * cb) / b.inertia));
   }
   if (-vn > 3) onHit && onHit(a, b, -vn);
+  // T-boned: a hard hit square on a car's side trips it over (away from the hit)
+  for (const [c, dv, sx, sz] of [[a, j / a.mass, -nx, -nz], [b, onlyA ? 0 : j / b.mass, nx, nz]]) {
+    if (!c.grounded || c.tumble || c.remote) continue;
+    const sideOn = Math.abs(-Math.cos(c.yaw) * sx + Math.sin(c.yaw) * sz);
+    if (dv * sideOn > c.tipSpeed) c._startTumble(sx, sz, dv * sideOn);
+  }
 }
 
 /** Resolve overlaps between locally simulated cars. */

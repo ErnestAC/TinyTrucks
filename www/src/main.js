@@ -263,7 +263,8 @@ function beginCountdown() {
   const crawl = !!S.crawl;
   $('hud-left').hidden = crawl; $('hud-speed').hidden = crawl;
   $('hud-crawl').hidden = !crawl; $('incline').hidden = !crawl;
-  $('hud-hint').textContent = crawl ? 'C camera · R reset (+15 s) · Space rear dig · M mute · Esc pause' : 'C camera · R reset · M mute · Esc pause';
+  const roam = crawl && S.track?.roam;
+  $('hud-hint').textContent = crawl ? `C camera · R reset${roam ? '' : ' (+15 s)'} · Space rear dig · M mute · Esc ${roam ? 'pause / quit' : 'pause'}` : 'C camera · R reset · M mute · Esc pause';
   $('touch-brake').textContent = crawl ? '◀ REVERSE' : '◀ BRAKE';
   for (const b of document.querySelectorAll('#results [data-action="restart"]')) b.textContent = crawl ? 'RUN AGAIN' : 'RACE AGAIN';
   S.mode = 'countdown';
@@ -337,8 +338,8 @@ const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 
 function localState() {
   const p = S.player;
   if (!p || !S.mpRace) return null;
-  return [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z), r3(p.yaw), r2(p.vel.x), r2(p.vel.y), r2(p.vel.z), r3(p.steerAngle),
-    Math.round(p.progress * 10) / 10, p.lapsDone, p.grounded ? 1 : 0, Math.round(p.slip * 10) / 10, p.controls.handbrake ? 1 : 0, r3(p.pitch)];
+  return [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z), r3(p.poseYaw ?? p.yaw), r2(p.vel.x), r2(p.vel.y), r2(p.vel.z), r3(p.steerAngle),
+    Math.round(p.progress * 10) / 10, p.lapsDone, p.grounded ? 1 : 0, Math.round(p.slip * 10) / 10, p.controls.handbrake ? 1 : 0, r3(p.pitch), r3(p.roll)];
 }
 
 const remoteCar = (id) => S.cars.find((c) => c.remote && c.netId === id);
@@ -401,6 +402,8 @@ function updateRemote(c, dt) {
     c.controls.brake = 0;
     // pitch (sent from v0.8; older peers leave it out): drives the car's angle in the air
     c.pitch = st.length > 13 && b?.s.length > 13 ? lerp(13) : latest[13] ?? 0;
+    // roll (from v0.8.4): a car rolling over on its owner's screen
+    c.roll = st.length > 14 && b?.s.length > 14 ? lerpAngle(st[14], b.s[14], f) : latest[14] ?? 0;
     c.airWheel = c.forwardSpeed;
   }
   const pr = S.track.project(c.pos.x, c.pos.z, c.hint, c.pos.y);
@@ -508,6 +511,10 @@ function updateRace(dt) {
       if (e.type === 'land') {
         if (c === p) { sound.hit(e.strength * 0.6); input.rumble(Math.min(1, e.strength / 16), 100); S.shake = Math.max(S.shake, Math.max(0, e.strength - 4) * 0.008); }
         burst(c, 14);
+      }
+      if (e.type === 'tumble') {
+        burst(c, 20);
+        if (c === p) { toast('ROLLED OVER!', 1.2); input.rumble(1, 260); S.shake = Math.max(S.shake, 0.12); }
       }
     }
     c.events.length = 0;
@@ -1265,9 +1272,18 @@ function removeGhost() {
 }
 /** Leave crawler gameplay (going to the menu, a race or multiplayer). */
 function endCrawl() {
+  saveRoamBest();
   S.crawl = null;
   S.crawlPilot = null;
   removeGhost();
+}
+
+/** Free roam: keep this run's records as the best for this course and rig, where better. */
+function saveRoamBest() {
+  const run = S.crawl, b = S.roamBest;
+  if (!run?.course.roam || !b) return;
+  for (const k of ['climb', 'tilt', 'height']) b[k] = Math.max(b[k], run.stats[k]);
+  store.set('crawlroam.' + S.crawlKey, b);
 }
 
 function startCrawl() {
@@ -1293,6 +1309,7 @@ function startCrawl() {
   S.player = rig;
   S.crawlKey = `${COURSES[S.courseIdx].id}.${spec.id}`;
   S.best = store.get('crawlbest.' + S.crawlKey, null);
+  S.roamBest = c.roam ? store.get('crawlroam.' + S.crawlKey, { climb: 0, tilt: 0, height: 0 }) : null;
   const frames = $('opt-ghost').value === '1' ? store.get('crawlghost.' + S.crawlKey, null) : null;
   if (Array.isArray(frames) && frames.length > 2) {
     S.ghost = { frames, model: buildCrawler(spec, { ghost: true }) };
@@ -1300,6 +1317,7 @@ function startCrawl() {
     updateGhost();
   }
   S.crawlRolledToast = false;
+  S.roamSpot = null;
   syncGates();
   S.camYaw = rig.yaw;
   camera.position.set(rig.pos.x - Math.sin(rig.yaw) * 6, rig.pos.y + 3, rig.pos.z - Math.cos(rig.yaw) * 6);
@@ -1322,8 +1340,12 @@ function updateCrawl(dt) {
   if (S.mode === 'race') { for (const e of run.update(dt)) crawlEvent(e); }
   else rig.step(dt); // countdown / results: the physics keeps running, the clock doesn't
   if (S.mode === 'race' && run.rolled && !run.finished) {
-    if (!S.crawlRolledToast) { toast('ROLLED OVER — R to reset (+15 s)', 2.5); S.crawlRolledToast = true; }
+    if (!S.crawlRolledToast && !run.flip) { toast('ROLLED OVER — hold on…', 1.5); S.crawlRolledToast = true; }
   } else S.crawlRolledToast = false;
+  // knocks against solid scenery; tyres flatten the flowers / ferns they roll over
+  for (const e of rig.events) if (e.type === 'hit') { sound.hit(e.strength); input.rumble(Math.min(1, e.strength / 12), 120); }
+  rig.events.length = 0;
+  if (S.track.cover?.length) for (const w of rig.wheels) if (w.contact) S.track.crush(w.cp.x, w.cp.z, rig.spec.wheelW * 0.6);
   rig.syncModel();
   crawlEffects(rig, dt);
   updateGhost();
@@ -1339,7 +1361,15 @@ function crawlEvent(e) {
   else if (e.type === 'touch') { sound.hit(4); c.wobble(c.gates[e.gate], e.side); input.rumble(0.3, 100); toast(e.text, 1.4); }
   else if (e.type === 'miss') { sound.beep(220, 0.25); toast(e.text, 1.8); }
   else if (e.type === 'reset') { sound.beep(300, 0.2); toast(e.text, 1.6); S.camYaw = S.player.yaw; }
+  else if (e.type === 'flip') { sound.beep(440, 0.15, 0.1); input.rumble(0.5, 160); toast(e.text, 1.8); }
   else if (e.type === 'finish') finishCrawl(e);
+  else if (e.type === 'record') {
+    // free roam: a new 5° step on a climb or a side tilt; kept per course and rig
+    const b = S.roamBest, st = S.crawl.stats, better = st[e.key] > b[e.key] + 0.5;
+    sound.beep(better ? 880 : 700, 0.1, 0.1);
+    toast(better ? `🏆 ${e.text} — new best` : e.text, 1.4);
+    if (better) { for (const k of ['climb', 'tilt', 'height']) b[k] = Math.max(b[k], st[k]); store.set('crawlroam.' + S.crawlKey, b); }
+  }
   syncGates();
 }
 
@@ -1375,6 +1405,7 @@ function showCrawlResults() {
     row(['Time', fmt(run.time) + (run.dnf ? '  (time limit)' : '')]),
     row([`Gate markers touched (+${P.touch} s)`, `${run.pen.touch}  → +${run.pen.touch * P.touch} s`]),
     row([`Resets (+${P.reset} s)`, `${run.pen.reset}  → +${run.pen.reset * P.reset} s`]),
+    row([`Roll-overs (+${P.flip} s)`, `${run.pen.flip}  → +${run.pen.flip * P.flip} s`]),
     row([`Skipped gates (+${P.miss} s)`, `${run.pen.miss}  → +${run.pen.miss * P.miss} s`]),
     row(['Score', run.dnf ? 'DNF' : fmt(run.score)], 'you'),
     row(['Your best', S.best == null ? '—' : fmt(S.best)]),
@@ -1443,8 +1474,16 @@ function updateCrawlCamera(dt) {
     fov = 75;
   } else {
     // spotter: standing beside the trail at the next gate, watching the rig come
-    const run = S.crawl, q = c.gates[Math.min(run.next, c.gates.length - 1)], side = q.k % 2 ? 1 : -1;
-    tmpV.set(q.x + q.tz * side * 5 - q.tx * 2.5, 0, q.z - q.tx * side * 5 - q.tz * 2.5);
+    const run = S.crawl;
+    if (c.roam) {
+      // free roam: the spotter walks over to stand ~6 m off the rig's side when it gets far away
+      const sp = (S.roamSpot ||= { x: p.x + 6, z: p.z });
+      if (Math.hypot(sp.x - p.x, sp.z - p.z) > 11) { const y = rig.yaw + Math.PI / 2; sp.x = p.x + Math.sin(y) * 6 + Math.sin(rig.yaw) * 3; sp.z = p.z + Math.cos(y) * 6 + Math.cos(rig.yaw) * 3; }
+      tmpV.set(sp.x, 0, sp.z);
+    } else {
+      const q = c.gates[Math.min(run.next, c.gates.length - 1)], side = q.k % 2 ? 1 : -1;
+      tmpV.set(q.x + q.tz * side * 5 - q.tx * 2.5, 0, q.z - q.tx * side * 5 - q.tz * 2.5);
+    }
     tmpV.y = c.height(tmpV.x, tmpV.z) + 2.4;
     camera.position.lerp(tmpV, 1 - Math.exp(-dt * 3));
     camera.lookAt(p.x, p.y + 0.2, p.z);
@@ -1456,6 +1495,19 @@ function updateCrawlCamera(dt) {
 
 function updateCrawlHud() {
   const run = S.crawl, c = S.track;
+  if (c.roam) {
+    // free roam: this run's records, with your best on this course in this rig
+    const st = run.stats, b = S.roamBest, d = (x) => `${Math.round(x)}°`;
+    const t = Math.floor(run.time);
+    setHud('hud-lap', 'FREE ROAM');
+    setHud('hud-time', `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`);
+    if (hudCache.best !== 'roam') { hudCache.best = 'roam'; $('hud-best').textContent = 'no gates · no clock'; }
+    setHud('hud-pen', `CLIMB ${d(st.climb)}  ·  BEST ${d(Math.max(b.climb, st.climb))}`);
+    setHud('hud-score', `TILT ${d(st.tilt)}  ·  BEST ${d(Math.max(b.tilt, st.tilt))}  ·  UP ${st.height.toFixed(1)} m`);
+    drawIncline(run.rig);
+    drawCrawlMap();
+    return;
+  }
   setHud('hud-lap', run.finished ? (run.dnf ? 'TIME LIMIT' : 'FINISHED') : `GATE ${Math.min(run.next + 1, c.gates.length)}/${c.gates.length}`);
   setHud('hud-time', fmt(Math.floor(run.time * 20) / 20));
   if (hudCache.best !== S.best) { hudCache.best = S.best; $('hud-best').textContent = 'BEST ' + fmt(S.best); }
@@ -1525,8 +1577,14 @@ function renderCourseMap(c, W, H, { pad = 6, numbers = false } = {}) {
     for (let i = 0; i < c.N; i += 2) { const p = c.pointAt(i * c.ds, lat), [x, y] = xf(p.x, p.z); i ? g.lineTo(x, y) : g.moveTo(x, y); }
     g.stroke(); g.setLineDash([]);
   };
-  line(c.half, '#ffd21acc', 1.5); line(-c.half, '#ffd21acc', 1.5);
-  line(0, '#ffffff99', Math.max(1.2, W / 160), [4, 4]);
+  if (!c.roam) { line(c.half, '#ffd21acc', 1.5); line(-c.half, '#ffd21acc', 1.5); line(0, '#ffffff99', Math.max(1.2, W / 160), [4, 4]); }
+  for (const sg of c.signs || []) {
+    // free roam: each climb's angle where its sign stands
+    const [x, y] = xf(sg.x, sg.z), d = sg.deg;
+    g.fillStyle = d <= 20 ? '#2e9e4f' : d <= 30 ? '#e0b21a' : d <= 40 ? '#e8742a' : '#d23a2a';
+    g.beginPath(); g.arc(x, y, numbers ? 8 : 4, 0, 7); g.fill();
+    if (numbers) { g.fillStyle = '#fff'; g.font = 'bold 9px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(d, x, y + 0.5); g.textBaseline = 'alphabetic'; }
+  }
   for (const q of c.gates) {
     const [ax, ay] = xf(q.L.x, q.L.z), [bx, by] = xf(q.R.x, q.R.z);
     g.strokeStyle = '#000'; g.lineWidth = 5; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
@@ -1545,7 +1603,7 @@ function drawCrawlMap() {
   const cv = $('minimap'), g = cv.getContext('2d'), run = S.crawl, c = S.track, { xf } = crawlMap;
   g.clearRect(0, 0, cv.width, cv.height);
   g.drawImage(crawlMap.canvas, 0, 0);
-  if (!run.finished) {
+  if (!run.finished && c.gates.length) {
     const q = c.gates[run.next], [x, y] = xf(q.x, q.z);
     g.strokeStyle = '#ffd400'; g.lineWidth = 2.5;
     g.beginPath(); g.arc(x, y, 7 + Math.sin(performance.now() / 150) * 1.5, 0, 7); g.stroke();
@@ -1578,7 +1636,11 @@ function refreshCrawlMenu() {
   $('track-desc').textContent = t.desc;
   $('track-count').textContent = `${S.courseIdx + 1} / ${COURSES.length}`;
   const best = store.get(`crawlbest.${t.id}.${v.id}`, null);
-  $('track-best').textContent = best ? `Your best score here: ${fmt(best)}` : `${t.gates.length} gates · ${'★'.repeat(t.difficulty)}${'☆'.repeat(3 - t.difficulty)}`;
+  const stars = `${'★'.repeat(t.difficulty)}${'☆'.repeat(3 - t.difficulty)}`;
+  if (t.roam) {
+    const rb = store.get(`crawlroam.${t.id}.${v.id}`, null);
+    $('track-best').textContent = rb ? `Your best here: ${Math.round(rb.climb)}° climb · ${Math.round(rb.tilt)}° side tilt` : `Free roam · no gates, no clock · ${stars}`;
+  } else $('track-best').textContent = best ? `Your best score here: ${fmt(best)}` : `${t.gates.length} gates · ${stars}`;
   $('car-stats').innerHTML = Object.entries(crawlerStats(v)).map(([k, x]) =>
     `<div class="stat">${k}<div class="bar"><i style="width:${Math.round(clamp(x, 0.05, 1) * 100)}%"></i></div></div>`).join('');
 }

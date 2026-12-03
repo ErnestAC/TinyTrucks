@@ -260,6 +260,28 @@ export class Rig {
       if (pi < nHull) this.hullHits++;
     }
 
+    // ---- solid scenery (tree trunks, posts, cacti): upright cylinders against the hull points
+    // and the tyres (as circles), pushed out sideways with friction like the hull ----
+    if (tr.colBk?.size) {
+      const probes = [];
+      for (let i = 0; i < nHull; i++) probes.push([pts[i], 0]);
+      for (const w of this.wheels) probes.push([this.toWorld(w.x, R, w.z, new THREE.Vector3()), R]);
+      tr.collidersNear(this.pos.x, this.pos.z, 3, (cl) => {
+        for (const [p, rp] of probes) {
+          if (p.y < cl.y0 - rp || p.y > cl.y1 + rp) continue;
+          const dx = p.x - cl.x, dz = p.z - cl.z, d = Math.hypot(dx, dz), depth = cl.r + rp - d;
+          if (depth <= 0 || d < 1e-5) continue;
+          const n = new THREE.Vector3(dx / d, 0, dz / d), cp = p.clone().addScaledVector(n, -rp);
+          const vn = _v.copy(this.w).cross(_r.subVectors(cp, this.pos)).add(this.vel).dot(n);
+          const Fn = clamp(m * 900 * depth - m * 22 * Math.min(0, vn) - m * 6 * Math.max(0, vn), 0, m * CRAWL_G * 6);
+          addForce(_v.copy(n).multiplyScalar(Fn), cp);
+          hullC.push({ p: cp, n, N: Fn, mu: 0.45, jt: 0 });
+          if (vn < -1.2 && !(this.bumpT > 0)) { this.events.push({ type: 'hit', strength: -vn * 3 }); this.bumpT = 0.3; }
+        }
+      });
+    }
+    if (this.bumpT > 0) this.bumpT -= dt;
+
     // ---- integrate forces ----
     this.vel.addScaledVector(F, dt / m);
     this.w.add(this._applyIinv(T).multiplyScalar(dt));

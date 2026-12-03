@@ -112,6 +112,49 @@ export const COURSES = [
     scatter: 0.7, corridor: 6.5, gateW: 3.7,
     sky: [0x4fa3e0, 0xdff1fb], fog: 0xd6ecf6, hemi: [0xeaf6ff, 0x9a8a60, 1.15], sun: { color: 0xfff4e0, intensity: 2.8, dir: [35, 60, 15] },
   },
+  // ---- free roam: no gates, no tape, no clock. Climbs at known angles, each with a sign at its
+  // foot; the HUD keeps your steepest climb and biggest side tilt. `spots`: [x, z, yaw°, feature].
+  // The trail is only a worn dirt loop around the area (and sets its size).
+  {
+    id: 'slopepark', name: 'Slope Park', theme: 'garden', difficulty: 1, roam: true,
+    desc: 'Free roam. A row of ramps from 15° to 45°, side banks, a round hill and a bowl.',
+    trail: [[0, -6], [0, 6], [-6, 18], [-6, 34], [2, 48], [22, 55], [42, 53], [57, 41], [59, 22], [51, 7], [37, -1], [22, -2], [12, 3]],
+    gates: [],
+    spots: [
+      ...[15, 20, 25, 30, 35, 40, 45].map((deg, i) => [4 + i * 7.5, 24, 0, G('ramp', { deg, h: 1.3 })]),
+      [8, 41, 90, G('camber', { deg: 15, h: 1.5 })], [25, 41, 90, G('camber', { deg: 25, h: 1.7 })], [42, 41, 90, G('camber', { deg: 35, h: 1.9 })],
+      [15, 9, 0, G('hill', { r: 6.5, h: 2.2 })], [38, 8, 0, G('bowl', { r: 6, d: 1.7 })], [51, 30, 0, G('rocks', { n: 9, h: 0.42 })],
+    ],
+    corridor: 6.5, gateW: 2.8, amp: 0.3,
+    sky: [0x5aa0e8, 0xd6ecff], fog: 0xcfe6f7, hemi: [0xdfefff, 0x5a6b3a, 1.15], sun: { color: 0xfff1d6, intensity: 2.6, dir: [30, 60, 20] },
+  },
+  {
+    id: 'dunes', name: 'Dune Sea', theme: 'beach', difficulty: 2, roam: true,
+    desc: 'Free roam. Soft sand dunes: gentle backs, slip faces up to 34°. Sand gives way.',
+    trail: [[0, -6], [0, 8], [-8, 22], [-6, 40], [6, 54], [26, 61], [46, 57], [59, 43], [61, 24], [53, 8], [37, -2], [18, -4], [8, 2]],
+    gates: [],
+    spots: [
+      [12, 16, 0, G('dune', { deg: 20, h: 1.5, w: 7 })], [34, 13, 25, G('dune', { deg: 26, h: 1.9, w: 8 })],
+      [47, 32, -60, G('dune', { deg: 30, h: 2.1, w: 8 })], [22, 42, 180, G('dune', { deg: 32, h: 2.2, w: 8 })],
+      [40, 49, 100, G('dune', { deg: 34, h: 2.3, w: 7 })], [4, 34, 0, G('hill', { r: 7.5, h: 2.8 })], [26, 27, 0, G('bowl', { r: 5.5, d: 1.5 })],
+    ],
+    corridor: 6.5, gateW: 2.8, amp: 0.45,
+    sky: [0x6fb0e6, 0xf4e6c8], fog: 0xf0e2c4, hemi: [0xfff6e4, 0xa08a58, 1.15], sun: { color: 0xfff0d0, intensity: 3, dir: [40, 65, 10] },
+  },
+  {
+    id: 'mesa', name: 'Slickrock Mesa', theme: 'canyon', difficulty: 3, roam: true,
+    desc: 'Free roam on grippy sandstone: a mesa with 30° to 52° faces, domes, steep banks.',
+    trail: [[0, -6], [0, 8], [-7, 22], [-5, 40], [6, 53], [26, 59], [46, 55], [58, 41], [59, 22], [51, 7], [36, -2], [18, -3], [8, 2]],
+    gates: [],
+    spots: [
+      [26, 27, 0, G('mesa', { h: 2.6, a: 3, faces: [30, 38, 45, 52] })],
+      [7, 10, 0, G('hill', { r: 6, h: 3.1 })], [45, 10, 0, G('hill', { r: 5, h: 3.1 })],
+      [9, 47, 90, G('camber', { deg: 30, h: 1.8 })], [42, 47, 90, G('camber', { deg: 40, h: 2 })],
+      [51, 29, 0, G('ramp', { deg: 50, h: 1.4 })], [2, 28, 0, G('ramp', { deg: 42, h: 1.6 })],
+    ],
+    corridor: 6.5, gateW: 2.8, amp: 0.3,
+    sky: [0x4f8fd6, 0xf2d6b0], fog: 0xe9cfae, hemi: [0xfff0dc, 0x8a4a2a, 1.1], sun: { color: 0xffe2b8, intensity: 2.9, dir: [40, 50, -10] },
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -145,6 +188,7 @@ export class Course {
     this.def = { ...def, trail: def.trail.map(([x, z]) => [x * k, z * k]), gates: Array.from({ length: n }, (_, i) => def.gates[i % def.gates.length]) };
     this.theme = THEMES[def.theme];
     this.isCourse = true;
+    this.roam = !!def.roam;
     this._trail(this.def);
     this._grid();
     this._terrain();
@@ -298,7 +342,9 @@ export class Course {
     const rise = def.rise || 0;
     // the canyon climbs from start to finish: progress measured along the start -> end axis
     const ax = this.x[0], az = this.z[0], ex = this.x[this.N - 1] - ax, ez = this.z[this.N - 1] - az, el2 = ex * ex + ez * ez;
-    const amp = def.water ? 0.4 : 1; // water courses are flatter, so the water depth is predictable
+    // water courses are flatter, so the water depth is predictable; free-roam ones (amp) so the
+    // signed climb angles hold
+    const amp = def.water ? 0.4 : def.amp ?? 1;
     // water: true = the trail runs down a flooded creek channel; 'pools' = dry ground with a few
     // tide pools between the gates (some across the line, some to one side)
     const channel = def.water === true, pools = [];
@@ -319,6 +365,7 @@ export class Course {
     };
     const { h, mat, tint, nx, nz } = this;
     this.props = [];   // crisp meshes over stamped logs / books / blocks
+    this.signs = [];   // free roam: angle boards at the foot of each climb
     let edge = 0;
     // smooth noise fields on the 1 m grid, interpolated per sample
     const W = this.dnx, Hh = this.dnz, baseC = new Float32Array(W * Hh), tintC = new Float32Array(W * Hh), wearC = new Float32Array(W * Hh);
@@ -363,8 +410,24 @@ export class Course {
       }
     }
     for (const q of g) this._feature(q, R);
+    // free roam: features at fixed spots, laid out like gates (u along yaw, v to its left)
+    this.spots = (def.spots || []).map(([x, z, deg, f], i) => {
+      const yaw = (deg * Math.PI) / 180, q = { k: 100 + i, s: 0, x, z, tx: Math.sin(yaw), tz: Math.cos(yaw), yaw, half: def.gateW / 2, def: f };
+      this._feature(q, R);
+      return q;
+    });
+    if (this.roam) {
+      // a ring of boulders between the loop and the edge of the ground
+      const b = this.bounds(), x1 = this.x0 + (nx - 1) * CELL, z1 = this.z0 + (nz - 1) * CELL;
+      for (let c = 0; c < 160; c++) {
+        const x = this.x0 + R() * (x1 - this.x0), z = this.z0 + R() * (z1 - this.z0);
+        const out = Math.max(b.minX - x, x - b.maxX, b.minZ - z, z - b.maxZ), dEdge = Math.min(x - this.x0, x1 - x, z - this.z0, z1 - z);
+        if (out < 3.5 || dEdge < BLEND + 1) continue;
+        this._rock(x, z, 0.7 + R() * 1.5, 0.4 + R() * (th === 'canyon' ? 2.4 : 1.2), R, th === 'beach', undefined, th === 'canyon' ? 7 : 1);
+      }
+    }
     // scenery boulders outside the tape
-    if (!indoor) {
+    if (!indoor && !this.roam) {
       for (let c = 0; c < 70; c++) {
         const s = R() * this.length, side = R() < 0.5 ? -1 : 1, lat = side * (this.half + 1.5 + R() * (MARGIN - 6));
         const p = this.pointAt(s, lat);
@@ -575,6 +638,71 @@ export class Course {
         }
         break;
       }
+      // ---- free-roam climbs: true to their signed angle (sign at the foot) ----
+      case 'ramp': {
+        // straight climb at `deg` to height h, a flat top, and a gentler way back down
+        const t1 = Math.tan((f.deg * Math.PI) / 180), t2 = Math.tan((Math.min(f.deg, f.back ?? 18) * Math.PI) / 180);
+        const L1 = f.h / t1, L2 = f.h / t2, top = f.top ?? 2.5, u0 = -L1 - top / 2, u3 = top / 2 + L2;
+        this._local(q, Math.max(-u0, u3) + W + 1, (u, v) => {
+          const sf = sideFade(v);
+          if (sf <= 0 || u < u0 || u > u3) return null;
+          const s = u < -top / 2 ? (f.h * (u - u0)) / L1 : u > top / 2 ? (f.h * (u3 - u)) / L2 : f.h;
+          return [s * sf, rockM];
+        });
+        this._sign(q, u0 - 0.8, W - 0.3, f.deg);
+        break;
+      }
+      case 'camber': {
+        // a long bank to drive along: its face leans `deg` across the way you drive. The face
+        // looks to the right of yaw (-v); the back drops away at a gentler angle.
+        const t = Math.tan((f.deg * Math.PI) / 180), Wf = f.h / t, Wb = f.h / Math.tan((20 * Math.PI) / 180), len = f.len ?? 11, flat = 1.2;
+        this._local(q, len / 2 + Wf + Wb + 6, (u, v) => {
+          const end = 1 - smooth(len / 2, len / 2 + 4, Math.abs(u));
+          if (end <= 0 || v < -Wf || v > flat + Wb) return null;
+          const s = v < 0 ? (f.h * (v + Wf)) / Wf : v < flat ? f.h : f.h * (1 - (v - flat) / Wb);
+          return [s * end, rockM];
+        });
+        this._sign(q, -len / 2 - 1.5, -Wf - 0.6, f.deg);
+        break;
+      }
+      case 'hill':
+      case 'bowl': {
+        // round dome (or dish): steepest halfway out, at atan(h·π / 2r)
+        const hh = f.f === 'hill' ? f.h : -f.d;
+        this._local(q, f.r + 1, (u, v) => {
+          const d = Math.hypot(u, v) / f.r;
+          return d >= 1 ? null : [hh * (0.5 + 0.5 * Math.cos(Math.PI * d)), f.f === 'hill' && th !== 'canyon' ? null : rockM];
+        }, f.f === 'bowl' ? 'add' : 'max');
+        this._sign(q, -f.r - 0.8, f.f === 'hill' ? 1.2 : 0, (Math.atan((Math.abs(hh) * Math.PI) / (2 * f.r)) * 180) / Math.PI);
+        break;
+      }
+      case 'dune': {
+        // crescent sand dune: long gentle back (from -u), crest, steep slip face at `deg` (+u side)
+        const L1 = f.h / Math.tan((f.deg * Math.PI) / 180), L2 = f.h / Math.tan((11 * Math.PI) / 180), hw = f.w ?? 7;
+        this._local(q, L2 + L1 + hw + 2, (u, v) => {
+          const wv = 1 - smooth(hw * 0.55, hw, Math.abs(v));
+          if (wv <= 0) return null;
+          const uu = u - 1.6 * (v / hw) ** 2; // horns curve forward
+          if (uu < -L2 || uu > 0.6 + L1) return null;
+          const s = uu < 0 ? (f.h * (uu + L2)) / L2 : uu < 0.6 ? f.h : f.h * (1 - (uu - 0.6) / L1);
+          return [s * wv, null];
+        });
+        this._sign(q, 0.6 + L1 + 1, -2.2, f.deg);
+        break;
+      }
+      case 'mesa': {
+        // flat-topped block, a×a on top, each face at its own angle: [+u, +v, -u, -v]
+        const T = f.faces.map((d) => Math.tan((d * Math.PI) / 180)), a = f.a;
+        this._local(q, a + f.h / Math.min(...T) + 1, (u, v) => {
+          const du = Math.max(0, Math.abs(u) - a) * (u > 0 ? T[0] : T[2]), dv = Math.max(0, Math.abs(v) - a) * (v > 0 ? T[1] : T[3]);
+          const s = f.h - Math.max(du, dv);
+          return s <= 0 ? null : [s + (jag(u * 0.6, v * 0.6) - 0.5) * 0.04, rockM];
+        });
+        const off = (k) => a + f.h / T[k] + 0.8;
+        this._sign(q, off(0), a + 0.8, f.faces[0]); this._sign(q, a + 0.8, off(1), f.faces[1]);
+        this._sign(q, -off(2), -a - 0.8, f.faces[2]); this._sign(q, -a - 0.8, -off(3), f.faces[3]);
+        break;
+      }
       case 'pillow': {
         this._local(q, 5, (u, v) => {
           const d = Math.hypot(u / 2.1, v / 1.7);
@@ -594,6 +722,54 @@ export class Course {
         break;
       }
     }
+  }
+
+  /** Free roam: an angle board beside spot q, at (u along, v left). */
+  _sign(q, u, v, deg) {
+    this.signs.push({ x: q.x + q.tx * u + q.tz * v, z: q.z + q.tz * u - q.tx * v, yaw: q.yaw, deg: Math.round(deg) });
+  }
+
+  /** Free roam: is (x, z) on the drivable ground (not out on the flat apron)? */
+  inArea(x, z) {
+    const m = BLEND + 1.5;
+    return x > this.x0 + m && z > this.z0 + m && x < this.x0 + (this.nx - 1) * CELL - m && z < this.z0 + (this.nz - 1) * CELL - m;
+  }
+
+  /** A solid upright cylinder the rigs collide with (centre x, z; radius; from y0 up to y1). */
+  addCollider(x, z, r, y0, y1) {
+    const c = { x, z, r, y0, y1 };
+    this.colliders.push(c);
+    const key = Math.floor(x / 4) * 4096 + Math.floor(z / 4);
+    if (!this.colBk.has(key)) this.colBk.set(key, []);
+    this.colBk.get(key).push(c);
+  }
+  /** Call fn(collider) for the colliders within about `rad` (+ 4 m) of (x, z). */
+  collidersNear(x, z, rad, fn) {
+    if (!this.colBk?.size) return;
+    const n = Math.ceil(rad / 4), bx = Math.floor(x / 4), bz = Math.floor(z / 4);
+    for (let a = -n; a <= n; a++) for (let b = -n; b <= n; b++) {
+      const l = this.colBk.get((bx + a) * 4096 + bz + b);
+      if (l) for (const c of l) fn(c);
+    }
+  }
+  /** Flatten ground cover (flowers, ferns, snow lumps) under a tyre at (x, z). */
+  crush(x, z, r) {
+    for (const cv of this.cover) {
+      const l = cv.bk.get(Math.floor(x / 2) * 4096 + Math.floor(z / 2));
+      if (!l) continue;
+      for (const k of l) {
+        const it = cv.list[k];
+        if (it.flat || Math.hypot(it.x - x, it.z - z) > r + (it.sx ?? it.s ?? 0.3)) continue;
+        it.flat = true;
+        cv.m4.compose(cv.v.set(it.x, it.y - (it.sy ?? it.s) * 0.55, it.z), cv.q.setFromEuler(cv.e.set(0, it.ry || 0, 0)), cv.sc.set((it.sx ?? it.s) * 1.3, (it.sy ?? it.s) * 0.25, (it.sz ?? it.s) * 1.3));
+        cv.mesh.setMatrixAt(k, cv.m4);
+        cv.mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+  }
+  /** Free roam: keep scenery off the climbs. */
+  clearOf(x, z) {
+    return !(this.spots || []).some((q) => Math.hypot(x - q.x, z - q.z) < (q.def.r ?? q.def.w ?? 4) + 8);
   }
 
   // ---- gates: marker positions on the finished terrain ----
@@ -653,6 +829,9 @@ export class Course {
   // ---- 3D build ----
   build() {
     const def = this.def, th = this.theme, group = new THREE.Group();
+    // solid scenery (tree trunks, posts, cacti) and flattenable ground cover, set up by the
+    // builders below: nothing a rig can reach is a ghost
+    this.colliders = []; this.colBk = new Map(); this.cover = [];
     const R = rng(def.id.length * 211 + 5);
     group.add(this._terrainMesh());
     // apron: ground around the heightfield at its edge level, as a frame with a hole where the
@@ -676,7 +855,8 @@ export class Course {
     if (this.waterY != null) group.add(this._water());
     this._buildProps(group);
     this._buildGates(group);
-    this._buildTape(group);
+    if (!this.roam) this._buildTape(group);
+    this._buildSigns(group);
     this._buildStart(group);
     SCENE[def.theme]?.(this, group, R);
     // sky + lights from the racing tracks
@@ -703,7 +883,7 @@ export class Course {
     for (let cj = 0; cj < nz - 1; cj += CH) for (let ci = 0; ci < nx - 1; ci += CH) {
       const i1 = Math.min(nx - 1, ci + CH), j1 = Math.min(nz - 1, cj + CH);
       // detail where anyone can drive (or look closely): any part within reach of the tape
-      let near = false;
+      let near = this.roam; // free roam: you can drive anywhere
       for (let j = cj; j <= j1 && !near; j += 4) for (let i = ci; i <= i1; i += 4) if (this._near(this.x0 + i * CELL, this.z0 + j * CELL) < this.half + 4) { near = true; break; }
       const st = near ? 1 : 4;
       const is = [], js = [];
@@ -876,6 +1056,27 @@ export class Course {
     group.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xffd21a, roughness: 0.6, side: THREE.DoubleSide, emissive: 0x332800 })));
   }
 
+  /** Free roam: a board on a post at the foot of each climb, its angle color-coded. */
+  _buildSigns(group) {
+    if (!this.signs?.length) return;
+    const postM = new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.6 }), postG = new THREE.CylinderGeometry(0.045, 0.05, 1.2, 8);
+    const boardG = new THREE.BoxGeometry(0.78, 0.46, 0.04), edgeM = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.7 });
+    for (const sg of this.signs) {
+      const d = sg.deg, bg = d <= 20 ? '#2e9e4f' : d <= 30 ? '#e0b21a' : d <= 40 ? '#e8742a' : '#d23a2a';
+      const face = new THREE.MeshStandardMaterial({ map: textTexture(`${d}°`, { w: 256, h: 150, bg, fg: '#ffffff', font: 'bold 104px Trebuchet MS' }), roughness: 0.6 });
+      const g = new THREE.Group();
+      g.position.set(sg.x, this.height(sg.x, sg.z), sg.z);
+      g.rotation.y = sg.yaw + Math.PI; // readable from where you start the climb
+      const post = new THREE.Mesh(postG, postM);
+      post.position.y = 0.6; post.castShadow = true;
+      this.addCollider(sg.x, sg.z, 0.07, g.position.y, g.position.y + 1.45);
+      const board = new THREE.Mesh(boardG, [edgeM, edgeM, edgeM, edgeM, face, face]);
+      board.position.y = 1.2; board.castShadow = true;
+      g.add(post, board);
+      group.add(g);
+    }
+  }
+
   _buildStart(group) {
     // start banner across the trail behind the rig
     const p = this.pointAt(3.4);
@@ -888,6 +1089,8 @@ export class Course {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3, 8), postM);
       post.position.set(s * 2.6, 1.5, 0); post.castShadow = true;
       g.add(post);
+      const c = Math.cos(g.rotation.y), sn = Math.sin(g.rotation.y);
+      this.addCollider(p.x + c * s * 2.6, p.z - sn * s * 2.6, 0.1, y, y + 3);
     }
     const ban = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 0.8), new THREE.MeshStandardMaterial({ map: textTexture('START', { w: 512, h: 96, font: 'bold italic 70px Trebuchet MS' }), side: THREE.DoubleSide }));
     ban.position.y = 2.7;
@@ -957,6 +1160,15 @@ function instances(group, geo, mat, list) {
   });
   m.castShadow = m.receiveShadow = true;
   group.add(m);
+  return m;
+}
+/** Ground cover a tyre flattens (see Course.crush). */
+function cover(c, group, geo, mat, list) {
+  const mesh = instances(group, geo, mat, list);
+  if (!mesh) return;
+  const bk = new Map();
+  list.forEach((it, k) => { const key = Math.floor(it.x / 2) * 4096 + Math.floor(it.z / 2); if (!bk.has(key)) bk.set(key, []); bk.get(key).push(k); });
+  c.cover.push({ mesh, list, bk, m4: new THREE.Matrix4(), v: new THREE.Vector3(), q: new THREE.Quaternion(), e: new THREE.Euler(), sc: new THREE.Vector3() });
 }
 /** Spots outside the tape (and outside the heightfield for big things when `far`). */
 function spots(c, R, n, minD, maxD) {
@@ -964,7 +1176,7 @@ function spots(c, R, n, minD, maxD) {
   for (let t = 0; t < n * 20 && out.length < n; t++) {
     const s = R() * c.length, side = R() < 0.5 ? -1 : 1, lat = side * (minD + R() * (maxD - minD));
     const p = c.pointAt(s, lat);
-    if (c.nearest(p.x, p.z).d < minD - 0.5) continue;
+    if (c.nearest(p.x, p.z).d < minD - 0.5 || (c.roam && !c.clearOf(p.x, p.z))) continue;
     out.push({ x: p.x, z: p.z, y: c.height(p.x, p.z) });
   }
   return out;
@@ -975,9 +1187,11 @@ function trees(c, group, R, { n, minD, maxD, kind }) {
   for (const p of pts) {
     const s = 0.8 + R() * 0.7;
     if (kind === 'pine') {
+      c.addCollider(p.x, p.z, 0.26 * s, p.y - 0.2, p.y + 3 * s);
       trunks.push({ x: p.x, y: p.y + 1.5 * s, z: p.z, sx: s, sy: 3 * s, sz: s });
       for (let t = 0; t < 3; t++) crowns.push({ x: p.x, y: p.y + (3 + t * 1.6) * s, z: p.z, sx: (2.4 - t * 0.6) * s, sy: 2.6 * s, sz: (2.4 - t * 0.6) * s, color: 0x2f5a34 });
     } else {
+      c.addCollider(p.x, p.z, 0.3 * s, p.y - 0.2, p.y + 4 * s);
       trunks.push({ x: p.x, y: p.y + 2 * s, z: p.z, sx: 1.2 * s, sy: 4 * s, sz: 1.2 * s });
       for (let t = 0; t < 3; t++) crowns.push({ x: p.x + (R() - 0.5) * 2 * s, y: p.y + (5 + R() * 1.5) * s, z: p.z + (R() - 0.5) * 2 * s, s: (2 + R()) * s, color: [0x4d8a32, 0x3f7a2a, 0x5a9a3a][t] });
     }
@@ -1005,7 +1219,7 @@ const SCENE = {
   snow(c, group, R) {
     trees(c, group, R, { n: 26, minD: c.half + 5, maxD: MARGIN + 10, kind: 'pine' });
     const caps = spots(c, R, 60, c.half + 1, MARGIN).map((p) => ({ x: p.x, y: p.y + 0.1, z: p.z, sx: 0.6 + R() * 0.8, sy: 0.25, sz: 0.6 + R() * 0.8, color: 0xffffff }));
-    instances(group, new THREE.IcosahedronGeometry(1, 1), std(0xffffff, { flatShading: true }), caps);
+    cover(c, group, new THREE.IcosahedronGeometry(1, 1), std(0xffffff, { flatShading: true }), caps);
   },
   garage(c, group, R) {
     const gx1 = c.x0 + c.nx * CELL, gz1 = c.z0 + c.nz * CELL;
@@ -1028,6 +1242,7 @@ const SCENE = {
     const pts = spots(c, R, 14, c.half + 5, MARGIN + 8), trunks = [], fronds = [];
     for (const p of pts) {
       const s = 0.9 + R() * 0.5;
+      c.addCollider(p.x, p.z, 0.26 * s, p.y - 0.2, p.y + 3 * s);
       trunks.push({ x: p.x, y: p.y + 3 * s, z: p.z, sx: s, sy: 6 * s, sz: s, rz: (R() - 0.5) * 0.3 });
       for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; fronds.push({ x: p.x + Math.cos(a) * 1.6 * s, y: p.y + 6 * s, z: p.z + Math.sin(a) * 1.6 * s, sx: 2.2 * s, sy: 0.15, sz: 0.7 * s, ry: -a, rz: -0.35, color: 0x3f8a3a }); }
     }
@@ -1064,12 +1279,12 @@ const SCENE = {
     }
     // flowers along the tape
     const fl = spots(c, R, 160, c.half + 0.6, c.half + 4).map((p) => ({ x: p.x, y: p.y + 0.12, z: p.z, s: 0.13 + R() * 0.08, color: [0xff5c8a, 0xffd23f, 0xffffff, 0xb06cff][Math.floor(R() * 4)] }));
-    instances(group, new THREE.IcosahedronGeometry(1, 0), std(0xffffff), fl);
+    cover(c, group, new THREE.IcosahedronGeometry(1, 0), std(0xffffff), fl);
   },
   creek(c, group, R) {
     trees(c, group, R, { n: 26, minD: c.half + 5, maxD: MARGIN + 10, kind: 'pine' });
     const fern = spots(c, R, 120, c.half + 0.8, c.half + 6).map((p) => ({ x: p.x, y: p.y + 0.15, z: p.z, sx: 0.5 + R() * 0.4, sy: 0.25, sz: 0.5 + R() * 0.4, ry: R() * 3, color: [0x3e7a3a, 0x4f8a3c, 0x2f6a34][Math.floor(R() * 3)] }));
-    instances(group, new THREE.IcosahedronGeometry(1, 0), std(0xffffff, { flatShading: true }), fern);
+    cover(c, group, new THREE.IcosahedronGeometry(1, 0), std(0xffffff, { flatShading: true }), fern);
   },
   canyon(c, group, R) {
     // towering mesas beyond the heightfield
@@ -1081,6 +1296,7 @@ const SCENE = {
     }
     instances(group, new THREE.CylinderGeometry(0.42, 0.5, 1, 7), std(0xffffff, { flatShading: true }), mesas);
     const cact = spots(c, R, 24, c.half + 2, MARGIN - 1).map((p) => ({ x: p.x, y: p.y + 0.8, z: p.z, sx: 0.28, sy: 1.6 + R(), sz: 0.28 }));
+    for (const k of cact) c.addCollider(k.x, k.z, 0.3, k.y - 1, k.y + k.sy * 1.5);
     instances(group, new THREE.CapsuleGeometry(1, 1, 4, 8), std(0x4f7a3a), cact);
   },
   fort(c, group, R) {

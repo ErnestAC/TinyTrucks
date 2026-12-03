@@ -6,10 +6,14 @@ import { Rig } from './crawlphysics.js';
 //
 // Score = time + penalties (lower is better):
 //   touching a gate marker  +5 s (each marker, once)
-//   reset (R button, rolled over, out of the tape)  +15 s, back to the last gate passed
+//   reset (R button, out of the tape)  +15 s, back to the last gate passed
+//   rolled over: after a moment at rest the rig is turned back onto its wheels where it lies  +10 s
 //   skipping a gate  +30 s
+// Free-roam courses (course.roam) have no gates, penalties or finish: the run keeps your steepest
+// climb, biggest side tilt and highest point, and a reset puts you back at your last level spot.
 // ---------------------------------------------------------------------------
-export const PENALTY = { touch: 5, reset: 15, miss: 30 };
+export const PENALTY = { touch: 5, reset: 15, miss: 30, flip: 10 };
+const FLIP_WAIT = 1.5, FLIP_TIME = 0.9; // s at rest on its side / roof, s for the turn back
 export const TIME_LIMIT = 8 * 60;
 export const GHOST_DT = 0.2;
 const MARKER_R = 0.1;
@@ -26,7 +30,8 @@ export class CrawlRun {
     const c = this.course;
     this.time = 0;
     this.next = 0;                       // index of the next gate
-    this.pen = { touch: 0, reset: 0, miss: 0 };
+    this.pen = { touch: 0, reset: 0, miss: 0, flip: 0 };
+    this.flip = null;                    // turning a rolled rig back onto its wheels
     this.log = [];                       // [{t, type, text}] for the HUD / results
     this.finished = false;
     this.dnf = false;
@@ -38,9 +43,13 @@ export class CrawlRun {
     this.recT = 0;
     for (const q of c.gates) { q.passed = false; q.missed = false; q.touched = [false, false]; }
     this.rig.place(c.start.x, c.start.z, c.start.yaw);
+    // free roam records: angles in degrees, height in metres above the start
+    this.stats = { climb: 0, tilt: 0, height: 0 };
+    this._sm = { climb: 0, tilt: 0 };
+    this.y0 = c.height(c.start.x, c.start.z);
   }
 
-  get penalties() { return this.pen.touch * PENALTY.touch + this.pen.reset * PENALTY.reset + this.pen.miss * PENALTY.miss; }
+  get penalties() { return this.pen.touch * PENALTY.touch + this.pen.reset * PENALTY.reset + this.pen.miss * PENALTY.miss + this.pen.flip * PENALTY.flip; }
   get score() { return this.time + this.penalties; }
   get rolled() { return this.rig.up.y < 0.25; }
 
@@ -50,9 +59,10 @@ export class CrawlRun {
     if (this.finished) { this.rig.controls.throttle = this.rig.controls.brake = 0; }
     const r = this.rig, c = this.course;
     const px = r.pos.x, pz = r.pos.z;
-    r.step(dt);
+    if (this.flip) this._flipStep(dt); else r.step(dt);
     if (this.finished) return ev;
     this.time += dt;
+    if (c.roam) return this._roam(dt, ev);
 
     // gates: crossing any later gate counts; the ones skipped on the way are missed
     for (let k = this.next; k < c.gates.length; k++) {
@@ -87,11 +97,11 @@ export class CrawlRun {
     }
 
     // rolled over for a while, or out of the tape: reset with a penalty
-    this.rolledT = this.rolled && r.speed < 2 ? this.rolledT + dt : 0;
+    this.rolledT = this.rolled && r.speed < 2 && !this.flip ? this.rolledT + dt : 0;
     const nr = c.nearest(r.pos.x, r.pos.z, this.hint);
     this.hint = nr.i;
     this.oobT = nr.d > c.half + 0.4 ? this.oobT + dt : 0;
-    if (this.rolledT > 3) ev.push(...this.reset('ROLLED OVER'));
+    if (this.rolledT > FLIP_WAIT) ev.push(...this._startFlip());
     else if (this.oobT > 0.6) ev.push(...this.reset('OUT OF BOUNDS'));
     if (this.time >= TIME_LIMIT && !this.finished) {
       this.finished = this.dnf = true;
@@ -108,6 +118,71 @@ export class CrawlRun {
     }
     for (const e of ev) if (e.text) this.log.push({ t: this.time, ...e });
     return ev;
+  }
+
+  /** Free roam: records, the last level spot, and resets when rolled over or off the ground. */
+  _roam(dt, ev) {
+    const r = this.rig, c = this.course, st = this.stats, sm = this._sm;
+    const { pitch, roll } = r.attitude, down = r.wheels.every((w) => w.contact), inside = c.inArea(r.pos.x, r.pos.z);
+    // angles are smoothed (~0.4 s) and count only with all four tyres down: a bounce or a jump
+    // doesn't set a record. A climb is the pitch while gaining height (forwards or in reverse).
+    const a = 1 - Math.exp(-dt / 0.4);
+    sm.climb += ((down && r.vel.y > 0.04 ? Math.abs(pitch) : 0) - sm.climb) * a;
+    sm.tilt += ((down ? Math.abs(roll) : 0) - sm.tilt) * a;
+    const deg = (x) => (x * 180) / Math.PI;
+    for (const [key, label] of [['climb', 'STEEPEST CLIMB'], ['tilt', 'SIDE TILT']]) {
+      const d = deg(sm[key]);
+      if (d <= st[key]) continue;
+      // announce each new 5° step from 15° up
+      if (d >= 15 && Math.floor(d / 5) > Math.floor(st[key] / 5)) ev.push({ type: 'record', key, text: `${label} ${Math.round(d)}°` });
+      st[key] = d;
+    }
+    if (down) st.height = Math.max(st.height, r.pos.y - this.y0);
+    if (down && inside && Math.abs(pitch) < 0.1 && Math.abs(roll) < 0.1 && r.speed < 4) this.lastSafe = { x: r.pos.x, z: r.pos.z, yaw: r.yaw };
+    this.rolledT = this.rolled && r.speed < 2 && !this.flip ? this.rolledT + dt : 0;
+    this.oobT = inside ? 0 : this.oobT + dt;
+    if (this.rolledT > FLIP_WAIT) ev.push(...this._startFlip());
+    else if (this.oobT > 0.6) ev.push(...this.reset('OUT OF BOUNDS'));
+    for (const e of ev) if (e.text) this.log.push({ t: this.time, ...e });
+    return ev;
+  }
+
+  /**
+   * Rolled over and resting: turn the rig back onto its wheels where it lies (on the most level
+   * ground within a couple of metres), lifting it a little on the way, as a marshal would.
+   */
+  _startFlip() {
+    const r = this.rig, c = this.course, s = this.spec;
+    const f = r.forward, yaw = Math.hypot(f.x, f.z) > 0.3 ? Math.atan2(f.x, f.z) : r.yaw;
+    const from = { pos: r.pos.clone(), q: r.q.clone() };
+    let best = null, bestScore = Infinity;
+    for (const rad of [0, 0.7, 1.4, 2.1]) for (let a = 0; a < (rad ? 8 : 1); a++) {
+      const x = r.pos.x + Math.cos(a * Math.PI / 4) * rad, z = r.pos.z + Math.sin(a * Math.PI / 4) * rad;
+      if (c.roam ? !c.inArea(x, z) : c.nearest(x, z).d > c.half - 1) continue;
+      const fx = Math.sin(yaw), fz = Math.cos(yaw), lx = fz, lz = -fx, hw = s.track / 2, hb = s.wheelbase / 2;
+      const h = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([u, v]) => c.height(x + fx * hb * u + lx * hw * v, z + fz * hb * u + lz * hw * v));
+      const score = Math.abs(h[0] + h[2] - h[1] - h[3]) * 3 + Math.abs(h[0] + h[1] - h[2] - h[3]) + Math.abs(h[0] - h[1] - h[2] + h[3]) * 2 + rad * 0.15;
+      if (score < bestScore) { bestScore = score; best = { x, z }; }
+    }
+    if (!best) return this.reset('ROLLED OVER');
+    r.place(best.x, best.z, yaw);
+    const to = { pos: r.pos.clone(), q: r.q.clone() };
+    r.pos.copy(from.pos); r.q.copy(from.q);
+    this.flip = { t: 0, from, to };
+    this.rolledT = 0;
+    if (!c.roam) this.pen.flip++;
+    const e = { type: 'flip', text: c.roam ? 'BACK ON YOUR WHEELS' : `ROLLED OVER — BACK ON YOUR WHEELS  +${PENALTY.flip}s` };
+    this.log.push({ t: this.time, ...e });
+    return [e];
+  }
+
+  _flipStep(dt) {
+    const F = this.flip, r = this.rig, k = Math.min(1, (F.t += dt) / FLIP_TIME), e = k * k * (3 - 2 * k);
+    r.pos.lerpVectors(F.from.pos, F.to.pos, e).y += Math.sin(Math.PI * k) * 0.5;
+    r.q.slerpQuaternions(F.from.q, F.to.q, e);
+    r.vel.set(0, 0, 0); r.w.set(0, 0, 0);
+    for (const w of r.wheels) w.spinRate *= 0.9;
+    if (k >= 1) this.flip = null;
   }
 
   /**
@@ -146,12 +221,13 @@ export class CrawlRun {
   /** Back to the last gate passed (or the start), upright, +15 s. */
   reset(reason = 'RESET') {
     if (this.finished) return [];
-    this.pen.reset++;
+    if (!this.course.roam) this.pen.reset++; // free roam: resets are free
     const s = this.lastSafe;
     this.rig.place(s.x, s.z, s.yaw);
+    this.flip = null;
     this.rolledT = this.oobT = 0;
     this.hint = -1;
-    const e = { type: 'reset', text: `${reason}  +${PENALTY.reset}s` };
+    const e = { type: 'reset', text: this.course.roam ? reason : `${reason}  +${PENALTY.reset}s` };
     this.log.push({ t: this.time, ...e });
     return [e];
   }
@@ -165,7 +241,8 @@ export class CrawlPilot {
   constructor(run) { this.run = run; this.stuckT = 0; this.backT = 0; this.tries = 0; this.lastD = Infinity; this.gate = -1; this.side = 1; }
   update(dt) {
     const run = this.run, r = run.rig, c = run.course, ctl = r.controls;
-    const q = c.gates[Math.min(run.next, c.gates.length - 1)];
+    // free roam: head for each spot in turn (a new one every 25 s)
+    const q = c.roam ? c.spots[Math.floor(run.time / 25) % c.spots.length] : c.gates[Math.min(run.next, c.gates.length - 1)];
     if (run.next !== this.gate) { this.gate = run.next; this.tries = 0; this.lastD = Infinity; this.stuckT = 0; }
     // aim at a point just past the gate centre, shifted a little per retry
     const shift = this.tries ? ((this.tries % 2) * 2 - 1) * Math.min(q.half - 0.7, 0.45 * this.tries) : 0;
