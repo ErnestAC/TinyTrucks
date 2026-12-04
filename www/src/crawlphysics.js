@@ -24,7 +24,7 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _r = new THREE.Vector3();
 const _n = new THREE.Vector3(), _t = new THREE.Vector3(), _l = new THREE.Vector3();
-const _m3 = new THREE.Matrix3(), _q = new THREE.Quaternion();
+const _d = new THREE.Vector3(), _m3 = new THREE.Matrix3(), _q = new THREE.Quaternion();
 
 export class Rig {
   constructor(spec, course, model = null, { name = 'You' } = {}) {
@@ -256,7 +256,7 @@ export class Rig {
       const vn = vp.dot(n);
       const Fn = clamp(m * 900 * depth - m * 22 * Math.min(0, vn) - m * 6 * Math.max(0, vn), 0, m * CRAWL_G * 3);
       addForce(_v.copy(n).multiplyScalar(Fn), p);
-      hullC.push({ p, n, N: Fn, mu: pi < nHull ? 0.55 : 0.8, jt: 0 });
+      hullC.push({ p, n, N: Fn, mu: pi < nHull ? 0.3 : 0.8, jt: 0 });   // skid plates slide, tipped tyres grip
       if (pi < nHull) this.hullHits++;
     }
 
@@ -325,7 +325,8 @@ export class Rig {
         const vt = vp.addScaledVector(k.n, -vp.dot(k.n));
         const sp = vt.length();
         if (sp < 1e-5) continue;
-        const dir = vt.multiplyScalar(1 / sp);
+        // (own scratch vector: _effMass and _impulse both overwrite _v)
+        const dir = _d.copy(vt).multiplyScalar(1 / sp);
         const j = Math.min(sp * this._effMass(r, dir), Math.max(0, k.mu * k.N * dt - k.jt));
         k.jt += j;
         this._impulse(dir.multiplyScalar(-j), r);

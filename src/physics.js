@@ -11,7 +11,7 @@ export const VISUAL = {
   maxPitch: 0.05,
   maxRoll: 0.06,
   steerFactor: 1,                                     // front-wheel angle = steer angle x this
-  maxSteer: (spec) => Math.min(spec.steer, 0.5),      // largest visual steering angle
+  maxSteer: (spec) => Math.min(spec.steer, spec.lock ?? 0.5), // largest visual steering angle (per-vehicle lock)
   minComp: () => -0.03,                               // deepest suspension compression (landing)
 };
 // Grip multipliers for sealed road surfaces (loose ones — dirt, mud — depend on the vehicle).
@@ -450,6 +450,8 @@ export class Car {
       return x.applyQuaternion(_q).multiply(T.Iinv).applyQuaternion(q);
     };
     let touching = false, hitJ = 0;
+    // scraping on the roof or a door bites hard; landed on the wheels it rolls on
+    const mu = _a.set(0, 1, 0).applyQuaternion(q).y > 0.85 ? 0.35 : 1.1;
     for (let it = 0; it < n; it++) {
       v.y -= GRAVITY * h;
       let deepest = 0;
@@ -472,7 +474,7 @@ export class Car {
           const vp2 = _b.copy(w).cross(r).add(v), vt = Math.hypot(vp2.x, vp2.z);
           if (vt > 1e-4) {
             const dir = new THREE.Vector3(-vp2.x / vt, 0, -vp2.z / vt), rd = _c.copy(r).cross(dir), kT = 1 + Ii(rd.clone()).dot(rd);
-            const jt = Math.min(vt / kT, 0.55 * j);
+            const jt = Math.min(vt / kT, mu * j);
             v.addScaledVector(dir, jt);
             w.add(Ii(_c.copy(r).cross(dir.multiplyScalar(jt))));
           }
@@ -500,8 +502,10 @@ export class Car {
     if (com.y < p.h - 1) com.y = p.h + this.cgH; // never fall through the world
     // settled? on its wheels it drives on; anywhere else it hops back over after a moment
     const up = _a.set(0, 1, 0).applyQuaternion(q);
-    T.rest = touching && this.speed < 1.5 && Math.abs(v.y) < 1.5 && w.length() < 1.6 ? T.rest + dt : 0;
-    if (T.rest > 0.25 && up.y > 0.85) return this._endTumble();
+    // (back on its wheels it may still be rolling: hand the controls back straight away)
+    const calm = touching && Math.abs(v.y) < 1.5 && w.length() < 1.6;
+    T.rest = calm && (this.speed < 1.5 || up.y > 0.85) ? T.rest + dt : 0;
+    if (T.rest > 0.2 && up.y > 0.85) return this._endTumble();
     if ((T.rest > 0.45 && up.y <= 0.85) || T.t > 6) {
       const f = _b.set(0, 0, 1).applyQuaternion(q);
       // keep the heading the car was pointing (or its travel, if the nose points up or down)

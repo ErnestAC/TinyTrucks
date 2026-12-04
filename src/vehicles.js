@@ -26,6 +26,8 @@ const EDIT_SHAPES = {
 // ---------------------------------------------------------------------------
 // Vehicle specs. Units: game metres; a touring car is ~2.1 long.
 // grip = how fast sideways slip is killed (higher = more planted)
+// lock = largest angle the front wheels are drawn at (rad, default 0.5): where the bodywork sits
+//   close to big tyres, the drawn steering stops before a tyre would swing into it
 // offroad = 0..1, how little grass/dirt slows the vehicle
 // drive = 'rwd' | 'fwd' | '4wd': which tyres put the power down (rear-drive cars slide out under
 //   power in slow corners, front-drive ones push wide); front = weight share on the front axle;
@@ -35,7 +37,7 @@ export const VEHICLES = [
   {
     id: 'buggy', name: 'Sand Viper', kind: '1/10 Buggy', body: 'buggy',
     color: 0x1e88ff, accent: 0xffcc00, rim: 0xeeeeee,
-    maxSpeed: 29.3, accel: 21.5, grip: 8.5, steer: 0.62, offroad: 0.8, bounce: 0.35, drive: 'rwd',
+    maxSpeed: 29.3, accel: 21.5, grip: 8.5, steer: 0.62, lock: 0.175, offroad: 0.8, bounce: 0.35, drive: 'rwd',
     wheelR: 0.36, wheelW: 0.3, wheelbase: 1.45, track: 1.15, ride: 0.32, knobby: true,
   },
   {
@@ -59,31 +61,31 @@ export const VEHICLES = [
   {
     id: 'sct', name: 'Dust Hauler', kind: 'Short Course Truck', body: 'sct',
     color: 0x43a047, accent: 0x212121, rim: 0xb0b6bd,
-    maxSpeed: 30.2, accel: 19.8, grip: 7.5, steer: 0.56, offroad: 0.86, bounce: 0.4, drive: '4wd',
+    maxSpeed: 30.2, accel: 19.8, grip: 7.5, steer: 0.56, lock: 0.475, offroad: 0.86, bounce: 0.4, drive: '4wd',
     wheelR: 0.36, wheelW: 0.34, wheelbase: 1.5, track: 1.2, ride: 0.34, knobby: true,
   },
   {
     id: 'monster', name: 'Big Stomp', kind: 'Monster Truck', body: 'monster',
     color: 0xff6d00, accent: 0x111111, rim: 0xb0bec5,
-    maxSpeed: 30.5, accel: 19.3, grip: 7.0, steer: 0.52, offroad: 1, bounce: 0.6, drive: '4wd',
+    maxSpeed: 30.5, accel: 19.3, grip: 7.0, steer: 0.52, lock: 0.125, offroad: 1, bounce: 0.6, drive: '4wd',
     wheelR: 0.62, wheelW: 0.48, wheelbase: 1.55, track: 1.45, ride: 0.75, knobby: true,
   },
   {
     id: 'formula', name: 'Apex F1', kind: 'Formula Pan Car', body: 'formula',
     color: 0x00bfa5, accent: 0xffffff, rim: 0x2b2f36, rimStyle: 'disc',
-    maxSpeed: 31.6, accel: 21.7, grip: 11, steer: 0.48, offroad: 0.4, bounce: 0.1, drive: 'rwd',
+    maxSpeed: 31.6, accel: 21.7, grip: 11, steer: 0.48, lock: 0.45, offroad: 0.4, bounce: 0.1, drive: 'rwd',
     wheelR: 0.27, wheelW: 0.32, wheelbase: 1.55, track: 1.12, ride: 0.06, knobby: false,
   },
   {
     id: 'stadium', name: 'Rattler ST', kind: 'Stadium Truck', body: 'stadium',
     color: 0xffd600, accent: 0x212121, rim: 0xe0e0e0,
-    maxSpeed: 30, accel: 21, grip: 8, steer: 0.6, offroad: 0.81, bounce: 0.45, drive: 'rwd',
+    maxSpeed: 30, accel: 21, grip: 8, steer: 0.6, lock: 0.15, offroad: 0.81, bounce: 0.45, drive: 'rwd',
     wheelR: 0.45, wheelW: 0.36, wheelbase: 1.45, track: 1.28, ride: 0.38, knobby: true,
   },
   {
     id: 'crawler', name: 'Trail Goat', kind: 'Rock Crawler', body: 'crawler',
     color: 0x546e7a, accent: 0xff6f00, rim: 0xffb300,
-    maxSpeed: 28.8, accel: 18.5, grip: 10, steer: 0.68, offroad: 1, bounce: 0.5, drive: '4wd',
+    maxSpeed: 28.8, accel: 18.5, grip: 10, steer: 0.68, lock: 0.175, offroad: 1, bounce: 0.5, drive: '4wd',
     wheelR: 0.52, wheelW: 0.34, wheelbase: 1.5, track: 1.26, ride: 0.55, knobby: true,
   },
   {
@@ -101,13 +103,13 @@ export const VEHICLES = [
   {
     id: 'trophy', name: 'Baja King', kind: 'Trophy Truck', body: 'trophy',
     color: 0x0d47a1, accent: 0xffc400, rim: 0xd4d4d4,
-    maxSpeed: 30.6, accel: 20.1, grip: 8, steer: 0.55, offroad: 0.86, bounce: 0.45, drive: 'rwd',
+    maxSpeed: 30.6, accel: 20.1, grip: 8, steer: 0.55, lock: 0.175, offroad: 0.86, bounce: 0.45, drive: 'rwd',
     wheelR: 0.46, wheelW: 0.34, wheelbase: 1.75, track: 1.36, ride: 0.45, knobby: true,
   },
   {
     id: 'kart', name: 'Kart Attack', kind: 'Go-Kart', body: 'kart', mass: 0.7,
     color: 0x76ff03, accent: 0x212121, rim: 0xffffff, rimStyle: 'disc',
-    maxSpeed: 28.1, accel: 26, grip: 12, steer: 0.85, offroad: 0.5, bounce: 0.1, drive: 'rwd',
+    maxSpeed: 28.1, accel: 26, grip: 12, steer: 0.85, lock: 0.4, offroad: 0.5, bounce: 0.1, drive: 'rwd',
     wheelR: 0.2, wheelW: 0.24, wheelbase: 1.0, track: 0.92, ride: 0.06, knobby: false,
   },
   {
@@ -121,6 +123,7 @@ export const VEHICLES = [
     color: 0xd50000, accent: 0xffffff, rim: 0xe0e0e0, rimStyle: 'dish',
     maxSpeed: 33.5, accel: 17.8, grip: 7.5, steer: 0.45, offroad: 0.46, bounce: 0.3, drive: 'rwd',
     wheelR: 0.34, wheelW: 0.3, wheelbase: 1.7, track: 1.2, ride: 0.3, knobby: false,
+    wellGap: 0.12, // roomier wells: the edited body is scaled down (see model-overrides.js)
   },
 ];
 
@@ -444,7 +447,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
   const yW = R - spec.ride; // wheel-centre height in body coords
 
   // Wheel wells: clearance for steering lock and body roll/pitch (see VISUAL limits in physics.js)
-  const rF = R * (spec.frontScale ?? 1), WELL = 0.05;
+  const rF = R * (spec.frontScale ?? 1), WELL = spec.wellGap ?? 0.05;
   const wells = (bevel) => [
     { z: spec.wheelbase / 2, cy: rF - spec.ride, r: rF + WELL + bevel },
     { z: -spec.wheelbase / 2, cy: R - spec.ride, r: R + WELL + bevel },
@@ -601,13 +604,13 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
           B.beam('metal', 0x2b2d31, new V3(s * 0.33, 0.5, -0.62), new V3(s * 0.3, 0.98, -0.66), 0.025);
           B.cyl('metal', chrome, 0.05, 0.05, s * 0.18, 1.02, -0.64, 'z', 14); B.cyl('light', 0xfff3b0, 0.04, 0.052, s * 0.18, 1.02, -0.62, 'z', 14);
           B.box('paint', main, 0.08, 0.05, 0.05, s * (hw + 0.06), 0.66, 0.36);                       // mirrors
-          B.box('matte', dark, 0.05, 0.03, 0.5, s * (hw + 0.07), 0.04, 0.0);                        // side steps
+          B.box('matte', dark, 0.05, 0.03, 0.3, s * (hw + 0.045), 0.04, -0.05);                     // side steps (clear of the steered tyres)
         }
         B.beam('metal', 0x2b2d31, new V3(-0.3, 0.98, -0.66), new V3(0.3, 0.98, -0.66), 0.025);
         // tube bumpers
         for (const [z, d] of [[1.2, 1], [-1.13, -1]]) {
-          B.beam('metal', chrome, new V3(-0.42, 0.1, z), new V3(0.42, 0.1, z), 0.045);
-          for (const s of [-1, 1]) B.beam('metal', chrome, new V3(s * 0.42, 0.1, z), new V3(s * 0.34, 0.24, z - d * 0.08), 0.03);
+          B.beam('metal', chrome, new V3(-0.36, 0.1, z), new V3(0.36, 0.1, z), 0.045); // inside the steered tyres' sweep
+          for (const s of [-1, 1]) B.beam('metal', chrome, new V3(s * 0.36, 0.1, z), new V3(s * 0.3, 0.24, z - d * 0.08), 0.03);
         }
       } else {
         // bull bar + spare wheel in the bed
@@ -618,7 +621,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       }
       bodyClips([[0.3, 0.55 * k, 0.75 * k], [-0.3, 0.55 * k, 0.75 * k], [0.3, 0.55 * k, -1.0 * k], [-0.3, 0.55 * k, -1.0 * k]]);
       if (!mono) arches(hw + 0.04, 0.05, acc, 'matte', WELL); // monster truck: bare tyres, no fenders
-      addDecals(body, decalMaterial(number, mono ? 0xffd600 : 0xffffff, decalDark), hw + 0.05, 0.32 * k, 0.05, 0.95, 0.36, mono ? null : span);
+      addDecals(body, decalMaterial(number, mono ? 0xffd600 : 0xffffff, decalDark), hw + 0.05, 0.32 * k, 0.05, 0.95, 0.36, mono ? [-0.35, 0.15] : span);
       if (mono) {
         // exposed chassis: rails, axles, 4-link bars and dual shocks per corner
         const yA = R;
@@ -631,10 +634,11 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
             Rt.beam('matte', dark, new V3(s * 0.25, yA + 0.12, z - zf * 0.55), new V3(s * 0.32, yA + 0.02, z), 0.03); // links
             for (const o of [-0.09, 0.09]) {
               // dual shocks stand between the body side and the tyre, like a real monster truck
-              const top = new V3(s * (hw + 0.1), spec.ride + 0.42, z + o * 1.6), bot = new V3(s * (spec.track / 2 - spec.wheelW / 2 - 0.06), yA + 0.05, z + o);
-              Rt.beam('metal', 0xc8ccd2, top, bot, 0.035);
+              // (slim: there are only ~8 cm between the body side and the tyres)
+              const top = new V3(s * (hw + 0.035), spec.ride + 0.42, z + o * 1.6), bot = new V3(s * (spec.track / 2 - spec.wheelW / 2 - 0.06), yA + 0.05, z + o);
+              Rt.beam('metal', 0xc8ccd2, top, bot, 0.03);
               const dir = new V3().subVectors(bot, top), q = new THREE.Quaternion().setFromUnitVectors(new V3(0, 0, 1), dir.clone().normalize());
-              for (let i = 0; i < 6; i++) Rt.addM('paint', new THREE.TorusGeometry(0.06, 0.014, 4, 10), 0xffd600, new THREE.Matrix4().compose(new V3().copy(top).addScaledVector(dir, 0.08 + i * 0.075), q, new V3(1, 1, 1)));
+              for (let i = 0; i < 6; i++) Rt.addM('paint', new THREE.TorusGeometry(0.03, 0.01, 4, 10), 0xffd600, new THREE.Matrix4().compose(new V3().copy(top).addScaledVector(dir, 0.08 + i * 0.075), q, new V3(1, 1, 1)));
             }
           }
         }
@@ -691,7 +695,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       bodyClips([[0.22, 0.43, 0.8], [-0.22, 0.43, 0.8], [0.22, 0.43, -0.92], [-0.22, 0.43, -0.92]]);
       for (const zf of [1, -1]) Rt.box('matte', dark, 0.6, 0.3, 0.04, 0, spec.ride + 0.2, zf * (spec.wheelbase / 2 - 0.1));
       for (const front of [true, false]) for (const sd of [-1, 1]) corner(Rt, spec, sd, front, { towerY: spec.ride + 0.32, innerX: 0.18, springColor: 0xff3b30 });
-      addDecals(body, decalMaterial(number, 0xffffff, decalDark), hw + 0.05, 0.27, 0.2, 0.62, 0.24);
+      addDecals(body, decalMaterial(number, 0xffffff, decalDark), hw + 0.05, 0.27, 0.2, 0.62, 0.24, span);
       break;
     }
     case 'crawler': {
@@ -711,7 +715,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
         cage([x, 0.42, 0.18], [x, 0.85, 0.05]);
         cage([x, 0.42, -0.78], [x, 0.85, -0.7]);
         cage([x, 0.85, 0.05], [x, 0.85, -0.7]);
-        B.box('matte', dark, 0.05, 0.06, 1.3, sx * (hw + 0.03), 0.06, 0); // rock sliders
+        B.box('matte', dark, 0.05, 0.06, span[1] - span[0], sx * (hw + 0.03), 0.06, (span[0] + span[1]) / 2); // rock sliders, between the wheels
         lamp(P, 0.05, lightW, 0.1, 0.1, sx * 0.24, 0.3, 1, true);
         lamp(P, 0.05, lightR, 0.08, 0.1, sx * 0.28, 0.3, -1);
       }
@@ -816,7 +820,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       const cage = (a, b) => B.beam('matte', dark, new V3(...a), new V3(...b), 0.025, 8);
       for (const sx of [-1, 1]) { cage([sx * 0.34, 0.46, -0.55], [sx * 0.3, 0.95, -0.7]); cage([sx * 0.3, 0.95, -0.7], [sx * 0.34, 0.46, -1.25]); }
       cage([-0.3, 0.95, -0.7], [0.3, 0.95, -0.7]);
-      for (const sx of [-0.24, 0.24]) {
+      for (const sx of [-0.19, 0.19]) { // two spares, clear of the rear tyres when the body rolls
         B.add('rubber', new THREE.TorusGeometry(0.2, 0.09, 8, 16), 0x1c1c1c, [sx, 0.6, -1.0], [0, 0, 0]);
         B.cyl('metal', spec.rim, 0.12, 0.08, sx, 0.6, -1.0, 'z', 10);
       }
@@ -828,7 +832,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
         lamp(P, 0.05, lightR, 0.1, 0.12, sd * 0.3, 0.28, -1);
         for (const o of [-0.06, 0.06]) B.cyl('metal', 0xc8ccd2, 0.04, 0.42, sd * 0.26 + o, 0.62, -1.15, 'y', 8); // bypass shocks in the bed
       }
-      addDecals(body, decalMaterial(number, acc, decalDark), hw + 0.05, 0.32, 0.4, 0.9, 0.32);
+      addDecals(body, decalMaterial(number, acc, decalDark), hw + 0.05, 0.32, 0.4, 0.9, 0.32, span);
       for (const front of [true, false]) for (const sd of [-1, 1]) corner(Rt, spec, sd, front, { towerY: spec.ride + 0.3, innerX: 0.22, springColor: acc });
       break;
     }
@@ -887,7 +891,10 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
       B.box('paint', main, 1.22, 0.05, 0.84, 0, 1.0, 0.88);
       B.box('paint', main, 1.22, 0.3, 0.06, 0, 0.84, 0.47);                                   // cab back wall
       B.box('paint', acc, 1.22, 0.06, span[1] - span[0], 0, 0.36, (span[0] + span[1]) / 2);      // white stripe between the wheels
-      for (const z of [-0.95, -0.55, -0.15, 0.25]) B.box('matte', 0x8b0000, 1.22, 0.36, 0.02, 0, 0.5, z); // compartment door seams
+      for (const z of [-0.95, -0.55, -0.15, 0.25]) { // compartment door seams (above the arch where a wheel is)
+        const over = Math.abs(Math.abs(z) - spec.wheelbase / 2) < R + WELL + 0.08;
+        B.box('matte', 0x8b0000, 1.22, over ? 0.16 : 0.36, 0.02, 0, over ? 0.6 : 0.5, z);
+      }
       for (const sd of [-1, 1]) {
         B.cyl('metal', 0xd4d4d4, 0.12, 0.12, sd * (hw + 0.02), 0.5, -1.2, 'x', 14);             // hose reels (behind the rear wheels)
         B.box('light', lightW, 0.2, 0.08, 0.03, sd * 0.36, 0.3, 1.39);
@@ -907,7 +914,7 @@ export function buildVehicle(spec, colorOverride, opts = {}) {
     case 'buggy':
     default: {
       B.box('matte', dark, 0.62, 0.05, 2.05, 0, 0.03, 0); // chassis plate
-      B.extrude('paint', main, [[-0.75, 0.05], [-0.78, 0.24], [-0.45, 0.42], [-0.38, 0.37], [0.24, 0.35], [0.42, 0.32], [1.02, 0.12], [0.86, 0.05]], 0.72, 0.05);
+      B.extrude('paint', main, [[-0.75, 0.05], [-0.78, 0.24], [-0.45, 0.42], [-0.38, 0.37], [0.24, 0.35], [0.42, 0.32], [1.02, 0.12], [0.86, 0.05]], 0.64, 0.05); // narrow enough to clear the steered tyres (the edited model widens it)
       cabin([[-0.38, 0.37], [-0.31, 0.56], [0.0, 0.56], [0.24, 0.35]], 0.5);
       B.box('paint', acc, 0.12, 0.012, 0.58, 0, 0.276, 0.72, Math.atan2(0.2, 0.6)); // nose stripe on the slope (0.42,0.32) -> (1.02,0.12)
       B.box('matte', dark, 0.7, 0.06, 0.16, 0, 0.1, 1.12); // front bumper (between the front wheels)

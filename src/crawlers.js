@@ -243,9 +243,11 @@ export function buildCrawler(spec, opts = {}) {
   };
   const ladder = () => {
     // frame rails, cross members, skid and drivetrain under the body
-    both((s) => B.box('matte', dark, 0.08, 0.14, spec.hullL * 0.86, s * 0.3, frameY, 0));
-    for (const z of [-0.5, 0.15, 0.7]) B.box('matte', dark, 0.6, 0.08, 0.07, 0, frameY, z * spec.hullL / 2.6);
-    B.box('metal', 0x8a9096, 0.46, 0.04, 0.8, 0, spec.belly + 0.02, 0);                  // skid plate
+    // (narrow, like a real crawler frame: the steered, flexed tyres swing in close beside it)
+    const railX = Math.min(0.16, tw * 0.26);
+    both((s) => B.box('matte', dark, 0.08, 0.14, spec.hullL * 0.86, s * railX, frameY, 0));
+    for (const z of [-0.5, 0.15, 0.7]) B.box('matte', dark, 0.32, 0.08, 0.07, 0, frameY, z * spec.hullL / 2.6);
+    B.box('metal', 0x8a9096, 0.46, 0.04, Math.min(0.8, spec.wheelbase - 2 * R), 0, spec.belly + 0.02, 0);  // skid plate, clear of the steered tyres
     B.box('metal', 0x9aa0a6, 0.2, 0.2, 0.32, 0, spec.belly + 0.15, 0);                   // transmission
     B.cyl('metal', 0xb0b8c0, 0.075, 0.26, 0, spec.belly + 0.17, 0.27, 'z', 12);          // motor
     B.cyl('paint', 0xd32f2f, 0.078, 0.06, 0, spec.belly + 0.17, 0.36, 'z', 12);          // can band
@@ -448,14 +450,14 @@ export function buildCrawler(spec, opts = {}) {
       // spare tyre on the nose, lamps on stalks, exposed engine with twin exhausts at the back
       ladder();
       const yb = 1.0, top = 1.34, floor = 1.1, W = 0.96;
-      const hw = shell([[-1.52, yb], [-1.52, 1.28], [-1.36, top], [-1.0, top], [-0.98, floor], [0.38, floor], [0.42, top], [1.0, 1.3], [1.44, 1.16], [1.52, yb]], W, { bevel: 0.08, flare: 0.075, flareColor: main });
-      // cockpit tub walls with a scalloped door line
+      const hw = shell([[-1.52, yb], [-1.52, 1.28], [-1.36, top], [-1.0, top], [-0.95, top], [-0.45, 1.3], [-0.2, floor], [0.38, floor], [0.42, top], [1.0, 1.3], [1.44, 1.16], [1.52, yb]], W, { bevel: 0.08, flare: 0.075, flareColor: main });
+      // cockpit tub walls with a scalloped door line (the shell's rear fender covers the back)
       both((s) => {
-        B.box('paint', main, 0.05, top - floor, 0.36, s * (W / 2 + 0.03), (top + floor) / 2, -0.8);
         B.box('paint', main, 0.05, 0.1, 0.62, s * (W / 2 + 0.03), floor + 0.05, -0.3);
         B.box('paint', main, 0.05, top - floor, 0.14, s * (W / 2 + 0.03), (top + floor) / 2, 0.33);
       });
-      B.box('matte', 0x2a2a2a, W - 0.06, 0.012, 1.36, 0, floor + 0.006, -0.3);
+      B.box('matte', 0x2a2a2a, W - 0.06, 0.012, 0.73, 0, floor + 0.006, 0.015);
+      B.box('matte', 0x2a2a2a, W - 0.26, 0.012, 0.64, 0, floor + 0.006, -0.67);         // narrower between the rear tubs
       for (const x of [0.22, -0.22]) { B.box('matte', 0x202020, 0.3, 0.08, 0.3, x, floor + 0.05, -0.36); B.box('matte', 0x202020, 0.3, 0.36, 0.07, x, floor + 0.22, -0.54); }
       B.box('matte', 0x222222, W - 0.16, 0.08, 0.06, 0, top - 0.04, 0.22);                // dash, just behind the cowl
       B.beam('matte', 0x222222, new V3(0.22, top - 0.04, 0.2), new V3(0.22, top + 0.06, 0.06), 0.012, 6);
@@ -477,7 +479,7 @@ export function buildCrawler(spec, opts = {}) {
       B.box('metal', 0x8a9096, 0.5, 0.22, 0.34, 0, top - 0.02, -1.24);
       for (const x of [-0.14, 0.14]) B.cyl('metal', chrome, 0.07, 0.08, x, top + 0.13, -1.2, 'y', 12);
       both((s) => { B.beam('metal', 0xb0b8c0, new V3(s * 0.18, top - 0.1, -1.3), new V3(s * 0.22, top + 0.02, -1.68), 0.035, 10); B.box('light', lightR, 0.07, 0.07, 0.03, s * 0.4, 1.22, -1.6); });
-      numberOn(3, hw, 1.2, 0.72, 0.3, 0.13, 0xffffff);
+      numberOn(3, hw, 1.06, 0, 0.26, 0.11, 0xffffff);                     // on the door sill, between the wells
       break;
     }
   }
