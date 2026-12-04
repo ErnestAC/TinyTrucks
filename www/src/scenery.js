@@ -213,6 +213,115 @@ export function elephant(s = 1) {
 // Themes
 // ---------------------------------------------------------------------------
 export const SCENERY = {
+  // Demolition derby arena: a pile of wrecks, tyre stacks and a crane magnet on the island in
+  // the middle; grandstands full of fans, floodlights and shipping containers all around.
+  scrapyard(t, group, R) {
+    const b = t.bounds(), cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+    // inside the ring's centre line (point in polygon), i.e. on the island side
+    const inRing = (x, z) => {
+      let inside = false;
+      for (let i = 0, j = t.N - 1; i < t.N; j = i++) {
+        if ((t.z[i] > z) !== (t.z[j] > z) && x < ((t.x[j] - t.x[i]) * (z - t.z[i])) / (t.z[j] - t.z[i]) + t.x[i]) inside = !inside;
+      }
+      return inside;
+    };
+    const island = (x, z, r) => inRing(x, z) && t.isClear(x, z, r + 0.6);
+    const scrapCol = () => new THREE.Color().setHSL(R(), 0.25 + R() * 0.25, 0.22 + R() * 0.18);
+    const cubes = [], tyres = [], shells = [], cabins = [];
+    // crushed cars stacked on the island
+    for (let k = 0, tries = 0; k < 26 && tries < 900; tries++) {
+      const x = cx + (R() - 0.5) * (b.maxX - b.minX), z = cz + (R() - 0.5) * (b.maxZ - b.minZ);
+      if (!island(x, z, 1.6)) continue;
+      k++;
+      const n = 1 + Math.floor(R() * 3), ry = R() * Math.PI;
+      for (let j = 0; j < n; j++) cubes.push({ x: x + (R() - 0.5) * 0.3, y: 0.42 + j * 0.84, z: z + (R() - 0.5) * 0.3, sx: 2.4, sy: 0.82, sz: 1.35, ry: ry + (R() - 0.5) * 0.5, rz: (R() - 0.5) * 0.08, color: scrapCol() });
+    }
+    // old car shells lying on their roofs
+    for (let k = 0, tries = 0; k < 5 && tries < 400; tries++) {
+      const x = cx + (R() - 0.5) * (b.maxX - b.minX), z = cz + (R() - 0.5) * (b.maxZ - b.minZ);
+      if (!island(x, z, 2.2)) continue;
+      k++;
+      const ry = R() * 6, col = scrapCol();
+      shells.push({ x, y: 1.05, z, sx: 1.7, sy: 0.6, sz: 3.6, ry, rz: Math.PI + (R() - 0.5) * 0.2, color: col });
+      cabins.push({ x, y: 0.4, z, sx: 1.4, sy: 0.75, sz: 1.8, ry, color: col.clone().multiplyScalar(0.8) });
+    }
+    // tyre stacks
+    for (let k = 0, tries = 0; k < 16 && tries < 600; tries++) {
+      const x = cx + (R() - 0.5) * (b.maxX - b.minX), z = cz + (R() - 0.5) * (b.maxZ - b.minZ);
+      if (!island(x, z, 0.8)) continue;
+      k++;
+      const n = 2 + Math.floor(R() * 4);
+      for (let j = 0; j < n; j++) tyres.push({ x: x + (R() - 0.5) * 0.12, y: 0.2 + j * 0.4, z: z + (R() - 0.5) * 0.12, s: 1 });
+    }
+    inst(group, new THREE.BoxGeometry(1, 1, 1), std(0xffffff, { roughness: 0.7, metalness: 0.35 }), cubes);
+    inst(group, new THREE.BoxGeometry(1, 1, 1), std(0xffffff, { roughness: 0.6, metalness: 0.3 }), shells);
+    inst(group, new THREE.BoxGeometry(1, 1, 1), std(0xffffff, { roughness: 0.6, metalness: 0.3 }), cabins);
+    inst(group, new THREE.TorusGeometry(0.5, 0.2, 8, 16).rotateX(Math.PI / 2), std(0x161616, { roughness: 0.95 }), tyres);
+    // crane with a big magnet over the middle of the pile
+    const crane = new THREE.Group(), yellow = std(0xf9a825, { roughness: 0.5, metalness: 0.3 }), steel = std(0x5d6066, { metalness: 0.6, roughness: 0.4 });
+    let mx = cx, mz = cz;
+    for (let i = 0; i < 200 && !island(mx, mz, 1.5); i++) { mx = cx + (R() - 0.5) * 10; mz = cz + (R() - 0.5) * 10; }
+    crane.add(mesh(new THREE.BoxGeometry(2.4, 1.2, 3.4), yellow, 0, 0.6, 0));
+    crane.add(mesh(new THREE.CylinderGeometry(0.35, 0.45, 12, 10), yellow, 0, 6.6, 0));
+    const arm = mesh(new THREE.BoxGeometry(0.5, 0.5, 9), yellow, 0, 12.4, 3.6);
+    arm.rotation.x = -0.12;
+    crane.add(arm);
+    crane.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 5, 6), steel, 0, 10.2, 7.6));
+    crane.add(mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.4, 20), steel, 0, 7.6, 7.6));
+    crane.position.set(mx, 0, mz);
+    crane.rotation.y = R() * 6;
+    group.add(crane);
+
+    // outward edge of the arena along a direction from the centre
+    const edgeOut = (a) => {
+      for (let d = 2; d < 200; d += 0.5) {
+        const x = cx + Math.sin(a) * d, z = cz + Math.cos(a) * d;
+        if (!inRing(x, z) && t.isClear(x, z, 1)) return d;
+      }
+      return 60;
+    };
+    // grandstands with a crowd, facing the arena
+    const seats = [], fans = [];
+    const standM = std(0x8a9098, { metalness: 0.4, roughness: 0.6 });
+    for (const a0 of [0.35, 1.95, 3.5, 5.05]) {
+      const a = a0 + (R() - 0.5) * 0.3, d = edgeOut(a) + 4;
+      const sx = cx + Math.sin(a) * d, sz = cz + Math.cos(a) * d, yaw = a + Math.PI;
+      const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;   // toward the arena, along the stand
+      for (let row = 0; row < 6; row++) {
+        const back = row * 1.1;                                  // higher rows further back
+        seats.push({ x: sx - fx * back, y: 0.4 + row * 0.75, z: sz - fz * back, sx: 18, sy: 0.8 + row * 1.5, sz: 1.1, ry: yaw, order: 'YXZ' });
+        for (let k = 0; k < 22; k++) {
+          if (R() < 0.18) continue;
+          const along = -8.6 + k * 0.82 + (R() - 0.5) * 0.2;
+          fans.push({ x: sx + rx * along - fx * back, y: 0.8 + row * 1.5 + 0.45, z: sz + rz * along - fz * back, sx: 0.38, sy: 0.7, sz: 0.3, ry: yaw, color: new THREE.Color().setHSL(R(), 0.6, 0.45 + R() * 0.2) });
+        }
+      }
+    }
+    // (seat rows are boxes whose height grows with the row: a stepped stand)
+    for (const s of seats) s.y = s.sy / 2;
+    inst(group, new THREE.BoxGeometry(1, 1, 1), standM, seats);
+    inst(group, new THREE.BoxGeometry(1, 1, 1), std(0xffffff), fans, false);
+    // floodlight towers
+    const poles = [], heads = [];
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + 0.6, d = edgeOut(a) + 2.5;
+      const x = cx + Math.sin(a) * d, z = cz + Math.cos(a) * d;
+      poles.push({ x, y: 8, z, sx: 0.35, sy: 16, sz: 0.35 });
+      heads.push({ x: x - Math.sin(a) * 0.5, y: 16.2, z: z - Math.cos(a) * 0.5, sx: 2.6, sy: 1.2, sz: 0.4, ry: a, rx: -0.5, order: 'YXZ' });
+    }
+    inst(group, new THREE.BoxGeometry(1, 1, 1), std(0x50555c, { metalness: 0.5 }), poles);
+    inst(group, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xfff6d8, emissive: 0xfff2c8, emissiveIntensity: 1.6 }), heads, false);
+    // shipping containers and junk beyond the stands
+    const place = placer(t, R), boxes = [];
+    for (let k = 0; k < 14; k++) {
+      const p = place(4, 26, 6);
+      if (!p || inRing(p.x, p.z)) continue;
+      const ry = R() * Math.PI, col = [0xb23a2a, 0x2f5d8a, 0x3f7a3a, 0xc98a1d, 0x6d6f73][Math.floor(R() * 5)];
+      boxes.push({ x: p.x, y: 1.3, z: p.z, sx: 2.5, sy: 2.6, sz: 6.1, ry, color: col });
+      if (R() < 0.4) boxes.push({ x: p.x, y: 3.9, z: p.z, sx: 2.5, sy: 2.6, sz: 6.1, ry: ry + (R() - 0.5) * 0.3, color: [0xb23a2a, 0x2f5d8a, 0xc98a1d][Math.floor(R() * 3)] });
+    }
+    inst(group, new THREE.BoxGeometry(1, 1, 1), std(0xffffff, { roughness: 0.6, metalness: 0.4 }), boxes);
+  },
   bedroom(t, group, R) {
     // big room; the bed gets its own space beyond the far wall of the track
     const room = roomShell(t, group, { color: 0xbcd3e6, extra: { z1: 60 } });

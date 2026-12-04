@@ -24,12 +24,13 @@
   <div id="hud" class="hidden">
     <div id="hud-left">
       <div class="hud-big"><span id="hud-pos">1</span><small id="hud-of">/4</small></div>
-      <div class="hud-label">POSITION</div>
+      <div class="hud-label" id="hud-pos-label">POSITION</div>
     </div>
     <div id="hud-center">
       <div id="hud-lap">LAP 1/3</div>
       <div id="hud-time">0:00.000</div>
       <div id="hud-best">BEST —</div>
+      <div id="hud-hp" hidden><i></i></div>
     </div>
     <div id="hud-right">
       <canvas id="minimap" width="180" height="180"></canvas>
@@ -62,6 +63,7 @@
       <div id="mode-row" class="modes" role="radiogroup" aria-label="Game mode">
         <button type="button" id="mode-race" class="mode" role="radio" data-game="race">🏁 RACE</button>
         <button type="button" id="mode-crawl" class="mode" role="radio" data-game="crawl">🪨 CRAWL <span class="beta" title="Crawler mode is still in beta">BETA</span></button>
+        <button type="button" id="mode-derby" class="mode" role="radio" data-game="derby">💥 DERBY</button>
       </div>
     </div>
     <div class="pickers">
@@ -93,7 +95,8 @@
     <section class="opts">
       <label class="race-only">Laps <select id="opt-laps" class="focusable"><option>2</option><option selected>3</option><option>5</option></select></label>
       <label class="race-only">Opponents <select id="opt-ai" class="focusable"><option>0</option><option>1</option><option>3</option><option selected>5</option><option>7</option></select></label>
-      <label class="race-only">Difficulty <select id="opt-diff" class="focusable"><option value="0.85">Easy</option><option value="0.95" selected>Normal</option><option value="1.05">Hard</option></select></label>
+      <label class="race-only derby-too">Difficulty <select id="opt-diff" class="focusable"><option value="0.85">Easy</option><option value="0.95" selected>Normal</option><option value="1.05">Hard</option></select></label>
+      <label class="derby-only" hidden>Opponents <select id="opt-foes" class="focusable"><option value="22" selected>All</option><option value="14">14</option><option value="7">7</option><option value="3">3</option></select></label>
       <label class="crawl-only" hidden>Ghost <select id="opt-ghost" class="focusable"><option value="1" selected>On</option><option value="0">Off</option></select></label>
       <label>Sound <select id="opt-vol" class="focusable"><option value="1" selected>100%</option><option value="0.5">50%</option><option value="0.25">25%</option><option value="0">Off</option></select></label>
       <label>Graphics <select id="opt-gfx" class="focusable"><option value="high" selected>High</option><option value="perf">Performance</option></select></label>
@@ -109,7 +112,10 @@
       <span class="beta">BETA</span> Crawler mode is still being worked on. <b>Crawl:</b> drive through the numbered gates in order. Score = time + penalties (marker +5 s, reset +15 s, skipped gate +30 s).<br>
       <b>Keys:</b> W/S forward &amp; reverse · A/D steer · Space rear dig · C camera · R reset · M mute · Esc pause · <b>Pad:</b> RT/LT drive · A dig · B reset
     </div>
-    <div class="help race-only">
+    <div class="help derby-only" hidden>
+      <b>Derby:</b> every vehicle in the game in one arena — the last one still running wins (or the healthiest when the 3 minutes are up). Hit with your front bumper: doors and tails crumple sooner. Heavy trucks hit harder.
+    </div>
+    <div class="help race-only derby-too">
       <b>Keyboard:</b> W/S or ↑/↓ throttle &amp; brake · A/D or ←/→ steer · Space handbrake · C camera · R reset · M mute · Esc pause<br>
       <b>Gamepad:</b> RT/LT throttle &amp; brake (or left stick) · left stick steer · A handbrake · Y camera · B reset · Start pause
     </div>

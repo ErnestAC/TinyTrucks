@@ -61,6 +61,8 @@ button.big:active { transform: translateY(3px); box-shadow: 0 2px 0 #a35a00; }
 #hud-lap { font-size: 22px; font-weight: bold; letter-spacing: 2px; }
 #hud-time { font-size: 30px; font-family: monospace; }
 #hud-best { font-size: 13px; opacity: .75; font-family: monospace; }
+#hud-hp { width: 200px; height: 10px; margin: 6px auto 0; background: #0008; border: 1px solid #fff6; border-radius: 6px; overflow: hidden; }
+#hud-hp i { display: block; height: 100%; width: 100%; background: #43d65a; transition: width .25s, background .25s; }
 #hud-right { position: absolute; right: 14px; top: 14px; }
 #minimap { width: 160px; height: 160px; background: #0006; border-radius: 12px; }
 #hud-speed { position: absolute; right: 22px; bottom: 18px; font-size: 44px; font-weight: bold; font-style: italic; }

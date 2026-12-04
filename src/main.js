@@ -10,6 +10,8 @@ import { Course, COURSES } from './courses.js';
 import { CRAWLERS, buildCrawler, crawlerStats } from './crawlers.js';
 import { Rig } from './crawlphysics.js';
 import { CrawlRun, CrawlPilot, PENALTY, GHOST_DT } from './crawlrun.js';
+import { Damage, Debris } from './damage.js';
+import { ARENAS, DERBY_CARS, DERBY_TIME, Derby, DerbyAI, derbySlots, buildDerbyModel, derbyStats } from './derby.js';
 
 const DRIVE_LABEL = { rwd: 'Rear drive', fwd: 'Front drive', '4wd': '4WD' };
 
@@ -48,6 +50,7 @@ const sound = new Sound();
 sound.setVolume((() => { try { const v = JSON.parse(localStorage.getItem('tinytrucks.vol')); return typeof v === 'number' ? v : 1; } catch { return 1; } })());
 const particles = new Particles(scene);
 const skids = new SkidMarks(scene);
+const debris = new Debris(scene);
 
 /** Precipitation for the current track: rain (storm) or snow, sized for the graphics mode. */
 function makeWeather() {
@@ -107,11 +110,13 @@ const S = {
   finishOrder: [], resultsTimer: -1,
   shake: 0, orbit: 0,
   // crawler mode
-  game: store.get('game', 'race') === 'crawl' ? 'crawl' : 'race',
+  game: ['crawl', 'derby'].includes(store.get('game', 'race')) ? store.get('game', 'race') : 'race',
   rigIdx: store.get('rig', 0), courseIdx: store.get('course', 0),
   crawl: null, crawlPilot: null, crawlCam: store.get('crawlcam', 0), ghost: null,
+  // demolition derby
+  derbyIdx: store.get('derbyCar', 0), arenaIdx: store.get('arena', 0), derby: null, derbyFoes: DERBY_CARS.length - 1,
   // chosen paint per game mode (null = the vehicle's own color)
-  paint: { race: store.get('paint', null), crawl: store.get('rigPaint', null) },
+  paint: { race: store.get('paint', null), crawl: store.get('rigPaint', null), derby: store.get('derbyPaint', null) },
   insp: { yaw: 0.8, pitch: 0.35, dist: 6, idle: 0 },
 };
 const PAINTS = [null, 0xe53935, 0xff6d00, 0xffd600, 0x43a047, 0x00bfa5, 0x1e88e5, 0x3949ab, 0x8e24aa, 0xec407a, 0xf5f5f5, 0x263238];
@@ -121,6 +126,8 @@ S.trackIdx = clamp(S.trackIdx, 0, TRACKS.length - 1);
 S.rigIdx = clamp(S.rigIdx, 0, CRAWLERS.length - 1);
 S.courseIdx = clamp(S.courseIdx, 0, COURSES.length - 1);
 S.crawlCam = clamp(S.crawlCam, 0, 3);
+S.derbyIdx = clamp(S.derbyIdx, 0, DERBY_CARS.length - 1);
+S.arenaIdx = clamp(S.arenaIdx, 0, ARENAS.length - 1);
 
 function disposeScene() {
   if (S.trackGroup) {
@@ -130,41 +137,55 @@ function disposeScene() {
   }
 }
 
-function loadTrack(idx) {
+function loadTrack(idx, list = TRACKS, tag = 'r') {
   disposeScene();
-  S.loadedKey = 'r' + idx;
-  S.track = new Track(TRACKS[idx]);
+  S.loadedKey = tag + idx;
+  const def = list[idx];
+  S.track = new Track(def);
   S.trackGroup = S.track.build();
   scene.add(S.trackGroup);
-  const indoor = !!TRACKS[idx].indoor;
+  const indoor = !!def.indoor;
   // weather
   makeWeather();
   S.flashIn = 4 + Math.random() * 6;
   applyShadowQuality();
   sound.rain(0);
-  scene.fog = new THREE.Fog(TRACKS[idx].fog, indoor ? 150 : 110, indoor ? 420 : 520);
-  scene.background = new THREE.Color(TRACKS[idx].fog);
+  scene.fog = new THREE.Fog(def.fog, indoor ? 150 : 110, indoor ? 420 : 520);
+  scene.background = new THREE.Color(def.fog);
   particles.clear();
+  debris.clear();
   skids.clear();
   buildMinimap();
 }
 const ensureTrack = (idx) => { if (S.loadedKey !== 'r' + idx) loadTrack(idx); };
+const ensureArena = (idx) => { if (S.loadedKey !== 'a' + idx) loadTrack(idx, ARENAS, 'a'); };
 /** The scene for the menu's current mode and selection. */
-const ensureScene = () => (S.game === 'crawl' ? ensureCourse(S.courseIdx) : ensureTrack(S.trackIdx));
-const showcase = () => (S.game === 'crawl' ? setupCrawlShowcase() : setupShowcase(S.paint.race ?? undefined));
+const ensureScene = () => (S.game === 'crawl' ? ensureCourse(S.courseIdx) : S.game === 'derby' ? ensureArena(S.arenaIdx) : ensureTrack(S.trackIdx));
+const showcase = () => (S.game === 'crawl' ? setupCrawlShowcase() : setupShowcase(S.paint[S.game] ?? undefined));
+/** Selected vehicle / track index for the menu's mode. */
+const curCar = () => (S.game === 'crawl' ? S.rigIdx : S.game === 'derby' ? S.derbyIdx : S.carIdx);
+const curTrack = () => (S.game === 'crawl' ? S.courseIdx : S.game === 'derby' ? S.arenaIdx : S.trackIdx);
 
 function clearCars() {
   for (const c of S.cars) scene.remove(c.model.root);
   S.cars = [];
   S.ais = [];
   S.player = null;
+  S.derby = null;
+}
+
+/** Dents, scrapes and bent wheels (damage.js), sized to the vehicle. */
+function attachDamage(c) {
+  c.damage = new Damage(c.model, clamp((c.halfLen * 2) / 2.6, 0.8, 1.4));
 }
 
 /** Menu showcase: just the selected car on the grid. */
 function setupShowcase(color) {
   clearCars();
-  const spec = VEHICLES[S.carIdx];
-  const car = new Car(spec, S.track, buildVehicle(spec, color ?? undefined), { name: 'You', isPlayer: true });
+  const entry = S.game === 'derby' ? DERBY_CARS[S.derbyIdx] : null;
+  const spec = entry ? entry.spec : VEHICLES[S.carIdx];
+  const model = entry ? buildDerbyModel(entry, color ?? undefined, 7) : buildVehicle(spec, color ?? undefined);
+  const car = new Car(spec, S.track, model, { name: 'You', isPlayer: true });
   scene.add(car.model.root);
   car.placeAt(S.track.pointAt(S.track.length - 6, 0));
   S.cars = [car];
@@ -177,6 +198,7 @@ function resetRaceState() {
   S.raceTime = 0;
   S.raceId = (S.raceId || 0) + 1;
   skids.clear();
+  debris.clear();
   S.resultsTimer = -1;
   particles.clear();
 }
@@ -208,6 +230,7 @@ function setupRace() {
     c.placeAt(S.track.gridSlot(k));
     c.lapsDone = 0;
     scene.add(c.model.root);
+    attachDamage(c);
   });
   S.bestKey = `best.${TRACKS[S.trackIdx].id}.${pSpec.id}`;
   S.best = store.get(S.bestKey, null);
@@ -259,14 +282,61 @@ function startRace() {
   beginCountdown();
 }
 
+/** Demolition derby: the player plus a mix of every other vehicle, backed up round the arena. */
+function setupDerby() {
+  resetRaceState();
+  const me = DERBY_CARS[S.derbyIdx];
+  const pool = DERBY_CARS.filter((e) => e !== me).sort(() => Math.random() - 0.5).slice(0, S.derbyFoes);
+  pool.forEach((e, k) => {
+    const car = new Car(e.spec, S.track, buildDerbyModel(e, undefined, AI_NUMBERS[k % AI_NUMBERS.length]), { name: e.spec.name });
+    car.color = e.spec.color;
+    S.cars.push(car);
+  });
+  const player = new Car(me.spec, S.track, buildDerbyModel(me, S.paint.derby ?? undefined, 7), { name: 'You', isPlayer: true });
+  player.color = S.paint.derby ?? me.spec.color;
+  S.cars.push(player);
+  S.player = player;
+  // a random spot each time, so you don't always start next to the same cars
+  const slots = derbySlots(S.track, S.cars.length).sort(() => Math.random() - 0.5);
+  S.cars.forEach((c, k) => {
+    c.placeAt(slots[k]);
+    c.lapsDone = 0;
+    scene.add(c.model.root);
+    attachDamage(c);
+  });
+  S.derby = new Derby(S.cars);
+  S.ais = S.cars.filter((c) => c !== player).map((c, k, a) => new DerbyAI(c, S.derby, S.track, S.difficulty, (k + 0.5) / a.length));
+  S.camYaw = player.yaw;
+  camera.position.set(player.pos.x - Math.sin(player.yaw) * 8, player.pos.y + 4, player.pos.z - Math.cos(player.yaw) * 8);
+}
+
+function startDerby() {
+  sound.init();
+  enterMobileRaceView();
+  S.game = 'derby';
+  store.set('game', 'derby');
+  store.set('derbyCar', S.derbyIdx);
+  store.set('arena', S.arenaIdx);
+  S.derbyFoes = +$('opt-foes').value;
+  S.difficulty = +$('opt-diff').value;
+  endCrawl();
+  ensureArena(S.arenaIdx);
+  S.mpRace = false;
+  document.body.classList.remove('mp');
+  setupDerby();
+  beginCountdown();
+}
+
 function beginCountdown() {
   const crawl = !!S.crawl;
   $('hud-left').hidden = crawl; $('hud-speed').hidden = crawl;
   $('hud-crawl').hidden = !crawl; $('incline').hidden = !crawl;
   const roam = crawl && S.track?.roam;
-  $('hud-hint').textContent = crawl ? `C camera · R reset${roam ? '' : ' (+15 s)'} · Space rear dig · M mute · Esc ${roam ? 'pause / quit' : 'pause'}` : 'C camera · R reset · M mute · Esc pause';
+  $('hud-hint').textContent = crawl ? `C camera · R reset${roam ? '' : ' (+15 s)'} · Space rear dig · M mute · Esc ${roam ? 'pause / quit' : 'pause'}` : S.derby ? 'C camera · R reset (−5 health) · M mute · Esc pause' : 'C camera · R reset · M mute · Esc pause';
+  $('hud-pos-label').textContent = S.derby ? 'STILL RUNNING' : 'POSITION';
+  $('hud-hp').hidden = !S.derby;
   $('touch-brake').textContent = crawl ? '◀ REVERSE' : '◀ BRAKE';
-  for (const b of document.querySelectorAll('#results [data-action="restart"]')) b.textContent = crawl ? 'RUN AGAIN' : 'RACE AGAIN';
+  for (const b of document.querySelectorAll('#results [data-action="restart"]')) b.textContent = crawl ? 'RUN AGAIN' : S.derby ? 'GO AGAIN' : 'RACE AGAIN';
   S.mode = 'countdown';
   S.countdown = 3.999;
   S.lastBeep = 4;
@@ -476,7 +546,7 @@ function updateRace(dt) {
   if (racing) S.raceTime += dt;
 
   // Controls
-  if (racing && !p.finished && !S.mpPaused) {
+  if (racing && !p.finished && !S.mpPaused && !p.wrecked) {
     p.controls.steer = input.steer;
     p.controls.throttle = input.throttle;
     p.controls.brake = input.brake;
@@ -493,8 +563,10 @@ function updateRace(dt) {
   acc += dt;
   const locals = S.mpRace ? S.cars.filter((c) => !c.remote) : S.cars;
   const remotes = S.mpRace ? S.cars.filter((c) => c.remote) : null;
-  const onHit = (a, b, str) => {
+  const onHit = (a, b, str, x, z, nx, nz) => {
     if (a === p || b === p) { sound.hit(str); input.rumble(Math.min(1, str / 12), 120); S.shake = Math.max(S.shake, Math.max(0, str - 5) * 0.008); }
+    if (S.derby && racing) S.derby.carHit(a, b, str, x, z);
+    crashFx(a, b, str, x, z, nx, nz);
   };
   while (acc >= STEP) {
     for (const c of locals) c.step(STEP);
@@ -508,12 +580,18 @@ function updateRace(dt) {
     if (c.remote) { updateRemote(c, dt); emitEffects(c, dt); continue; }
     for (const e of c.events) {
       if (e.type === 'hit' && c === p) { sound.hit(e.strength); input.rumble(Math.min(1, e.strength / 14), 140); S.shake = Math.max(S.shake, Math.max(0, e.strength - 6) * 0.01); }
+      if (e.type === 'hit' && e.wall) {
+        c.damage?.dent(e.x, c.pos.y + c.cgH, e.z, e.dx, 0, e.dz, e.strength * 0.8);
+        if (S.derby && racing) S.derby.wallHit(c, e.strength, e.x, e.z);
+      }
       if (e.type === 'land') {
         if (c === p) { sound.hit(e.strength * 0.6); input.rumble(Math.min(1, e.strength / 16), 100); S.shake = Math.max(S.shake, Math.max(0, e.strength - 4) * 0.008); }
         burst(c, 14);
       }
       if (e.type === 'tumble') {
         burst(c, 20);
+        c.damage?.dentLocal(0, c.topY, 0, 0, -1, 0, 12);       // roof crushed on the way over
+        if (S.derby && racing) S.derby.rolled(c);
         if (c === p) { toast('ROLLED OVER!', 1.2); input.rumble(1, 260); S.shake = Math.max(S.shake, 0.12); }
       }
     }
@@ -521,6 +599,7 @@ function updateRace(dt) {
     emitEffects(c, dt);
     c.syncModel(dt);
 
+    if (S.derby) { damageFx(c, dt); continue; }
     if (racing && c.lap > c.lapsDone) {
       c.lapsDone = c.lap;
       const lapTime = S.raceTime - c.lapStart;
@@ -553,9 +632,76 @@ function updateRace(dt) {
     }
   }
 
+  if (S.derby) updateDerby(racing, dt);
   if (S.resultsTimer > 0) {
     S.resultsTimer -= dt;
     if (S.resultsTimer <= 0 || S.cars.every((c) => c.finished)) { S.resultsTimer = -1; showResults(); }
+  }
+}
+
+/** Derby rules: wrecks, the winner, how battered each car looks. */
+function updateDerby(racing, dt) {
+  const D = S.derby, p = S.player;
+  if (racing) D.update(dt);
+  for (const e of D.events) {
+    if (e.type === 'wreck') {
+      const c = e.car;
+      burst(c, 26);
+      sound.hit(16);
+      for (let k = 0; k < 4; k++) debris.burst(c.pos.x, c.pos.y + c.cgH, c.pos.z, Math.random() - 0.5, Math.random() - 0.5, 14, [c.color ?? 0x888888, 0x222222]);
+      if (c === p) {
+        toast('💥 WRECKED!', 2.5);
+        input.rumble(1, 400);
+        S.shake = Math.max(S.shake, 0.15);
+        if (S.resultsTimer < 0) S.resultsTimer = 3.5;
+      } else if (e.by === p) toast(`💥 You wrecked ${c.name}!`, 1.6);
+      else if (D.alive <= 5 && D.alive > 1) toast(`${c.name} is out · ${D.alive} left`, 1.4);
+    }
+    if (e.type === 'over') {
+      const win = e.winner === p, key = `derbywins.${ARENAS[S.arenaIdx].id}`;
+      if (win) store.set(key, store.get(key, 0) + 1);
+      toast(win ? '🏆 LAST ONE RUNNING!' : D.time >= DERBY_TIME ? `⏱ TIME! ${e.winner.name} wins` : `🏆 ${e.winner.name} wins`, 3);
+      if (win) sound.beep(880, 0.4);
+      if (S.resultsTimer < 0) S.resultsTimer = 3.5;
+    }
+  }
+  D.events.length = 0;
+  for (const c of S.cars) c.damage?.setLevel(1 - c.hp / 100);
+}
+
+// smoke from a battered engine, fire from a wreck
+const SMOKE = new THREE.Color(0.3, 0.3, 0.3), SOOT = new THREE.Color(0.1, 0.1, 0.1);
+const FIRE = [new THREE.Color(1, 0.55, 0.1), new THREE.Color(1, 0.8, 0.25), new THREE.Color(0.95, 0.3, 0.05)];
+const SPARK = new THREE.Color(1, 0.85, 0.4), _col = new THREE.Color();
+function damageFx(c, dt) {
+  const lvl = 1 - c.hp / 100;
+  if (lvl < 0.45) return;
+  const age = c.wrecked ? S.derby.time - c.wreckT : 0;
+  const rate = c.wrecked ? 3 + 22 * Math.exp(-age / 8) : (lvl - 0.45) * 36;
+  const n = rate * dt, count = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
+  const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), up = c.tumble ? 0.3 : c.topY * 0.75;
+  const x = c.pos.x + fx * c.halfLen * 0.55, y = c.pos.y + up, z = c.pos.z + fz * c.halfLen * 0.55;
+  _col.copy(SMOKE).lerp(SOOT, Math.min(1, (lvl - 0.45) * 2));
+  for (let k = 0; k < count; k++) {
+    particles.emit(x + (Math.random() - 0.5) * 0.3, y, z + (Math.random() - 0.5) * 0.3, c.vel.x * 0.3 + (Math.random() - 0.5) * 0.6, 1.4 + Math.random() * 1.2, c.vel.z * 0.3 + (Math.random() - 0.5) * 0.6, _col, 0.7, 1.5 + Math.random(), 2.4, 0.5);
+  }
+  if (c.wrecked && age < 14) {
+    const f = 30 * dt * (1 - age / 14), m = Math.floor(f) + (Math.random() < f % 1 ? 1 : 0);
+    for (let k = 0; k < m; k++) particles.emit(x + (Math.random() - 0.5) * 0.5, y - 0.1, z + (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.6, 2 + Math.random() * 1.5, (Math.random() - 0.5) * 0.6, FIRE[k % 3], 0.45, 0.35 + Math.random() * 0.25, 1.2, 0.85);
+  }
+}
+
+/** A car-to-car crash: dents on both, sparks, and bits flying off a hard one. */
+function crashFx(a, b, str, x, z, nx, nz) {
+  if (str < 4) return;
+  const y = (a.pos.y + a.cgH + b.pos.y + b.cgH) / 2;
+  a.damage?.dent(x, a.pos.y + a.cgH, z, -nx, 0, -nz, str);
+  b.damage?.dent(x, b.pos.y + b.cgH, z, nx, 0, nz, str);
+  const sparks = Math.min(14, Math.floor(str));
+  for (let k = 0; k < sparks; k++) particles.emit(x, y, z, (Math.random() - 0.5) * 7, 1 + Math.random() * 3, (Math.random() - 0.5) * 7, SPARK, 0.14, 0.25 + Math.random() * 0.2, 0, 1);
+  if (str > 9) {
+    const s = Math.random() < 0.5 ? 1 : -1;                        // thrown out sideways from the crash
+    debris.burst(x, y, z, -nz * s, nx * s, str, [a.color ?? 0x888888, b.color ?? 0x888888, 0x1d1f22, 0x9fc7e8]);
   }
 }
 
@@ -577,7 +723,13 @@ function showResults() {
     for (const text of cells) { const c = document.createElement(tag); c.textContent = text; tr.appendChild(c); }
     return tr;
   };
-  table.replaceChildren(
+  if (S.derby) {
+    const D = S.derby, mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    table.replaceChildren(
+      row(['Pos', 'Vehicle', 'Status', 'Wrecks', 'Damage dealt'], 'th'),
+      ...D.standings().map((c, i) => row([ordinal(i + 1), c === S.player ? `${c.spec.name} (you)` : c.spec.name, c.wrecked ? `Wrecked at ${mmss(c.wreckT)}` : `Running · ${Math.ceil(c.hp)}%`, String(c.kos), String(Math.round(c.dealt))], 'td', c === S.player ? 'you' : '')),
+    );
+  } else table.replaceChildren(
     row(['Pos', 'Driver', 'Vehicle', 'Time', 'Best lap'], 'th'),
     ...standings().map((c, i) => row([ordinal(i + 1), c.name, c.spec.name, c.finished ? fmt(c.finishTime) : S.mpRace ? 'racing…' : 'DNF', fmt(c.bestLap)], 'td', c === S.player ? 'you' : '')),
   );
@@ -867,6 +1019,7 @@ function buildMinimap() {
     if (tr.h[i] > 2.5) g.lineTo(x, y); else { g.stroke(); g.beginPath(); g.moveTo(x, y); }
   }
   g.stroke();
+  if (tr.def.arena) return;                       // derby arenas have no start line
   const s0 = tr.pointAt(0, -tr.half), s1 = tr.pointAt(0, tr.half);
   g.strokeStyle = '#ffcc00'; g.lineWidth = 3;
   g.beginPath(); g.moveTo(...mapXf(s0.x, s0.z)); g.lineTo(...mapXf(s1.x, s1.z)); g.stroke();
@@ -880,7 +1033,7 @@ function drawMinimap() {
   for (const c of S.cars) {
     if (c === S.player) continue;
     const [x, y] = mapXf(c.pos.x, c.pos.z);
-    g.fillStyle = c.mapColor ||= '#' + new THREE.Color(c.color ?? 0xffffff).getHexString();
+    g.fillStyle = c.wrecked ? '#444' : (c.mapColor ||= '#' + new THREE.Color(c.color ?? 0xffffff).getHexString());
     g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.fill();
   }
   const p = S.player;
@@ -909,6 +1062,24 @@ function updateHud(dt) {
   const t = p.finished ? p.finishTime : Math.floor(S.raceTime * 20) / 20;
   setHud('hud-time', fmt(t));
   if (hudCache.best !== S.best) { hudCache.best = S.best; $('hud-best').textContent = 'BEST ' + fmt(S.best); }
+  setHud('hud-kmh', Math.round(p.speed * 2.2));
+  drawMinimap();
+}
+
+function updateDerbyHud() {
+  const p = S.player, D = S.derby;
+  setHud('hud-pos', D.alive);
+  setHud('hud-lap', p.wrecked ? 'WRECKED' : `HEALTH ${Math.ceil(p.hp)}%`);
+  const left = Math.ceil(Math.max(0, DERBY_TIME - D.time));
+  setHud('hud-time', `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
+  if (hudCache.best !== 'ko' + p.kos) { hudCache.best = 'ko' + p.kos; $('hud-best').textContent = `WRECKS ${p.kos}`; }
+  const hp = Math.round(p.hp);
+  if (hudCache.hp !== hp) {
+    hudCache.hp = hp;
+    const bar = $('hud-hp').firstElementChild;
+    bar.style.width = hp + '%';
+    bar.style.background = hp > 60 ? '#43d65a' : hp > 30 ? '#ffc107' : '#ff3d2e';
+  }
   setHud('hud-kmh', Math.round(p.speed * 2.2));
   drawMinimap();
 }
@@ -983,14 +1154,13 @@ function buildMenu() {
   menuThumbs = makeThumbs();
   trackThumbs = TRACKS.map((t) => trackThumb(t));
   const pick = (id, fn) => { $(id).onclick = () => { sound.init(); fn(); refreshMenu(); }; };
-  const carI = () => (S.game === 'crawl' ? S.rigIdx : S.carIdx), trackI = () => (S.game === 'crawl' ? S.courseIdx : S.trackIdx);
-  pick('car-prev', () => { selectCar(carI() - 1); S.menuRow = 0; });
-  pick('car-next', () => { selectCar(carI() + 1); S.menuRow = 0; });
-  pick('track-prev', () => { selectTrack(trackI() - 1); S.menuRow = 1; });
-  pick('track-next', () => { selectTrack(trackI() + 1); S.menuRow = 1; });
+  pick('car-prev', () => { selectCar(curCar() - 1); S.menuRow = 0; });
+  pick('car-next', () => { selectCar(curCar() + 1); S.menuRow = 0; });
+  pick('track-prev', () => { selectTrack(curTrack() - 1); S.menuRow = 1; });
+  pick('track-next', () => { selectTrack(curTrack() + 1); S.menuRow = 1; });
   for (const b of document.querySelectorAll('#mode-row .mode')) b.onclick = () => { sound.init(); setGame(b.dataset.game); };
   // swipe the preview left/right on touch screens
-  for (const [view, sel, get] of [['car-view', selectCar, () => (S.game === 'crawl' ? S.rigIdx : S.carIdx)], ['track-view', selectTrack, () => (S.game === 'crawl' ? S.courseIdx : S.trackIdx)]]) {
+  for (const [view, sel, get] of [['car-view', selectCar, curCar], ['track-view', selectTrack, curTrack]]) {
     let x0 = null;
     $(view).addEventListener('pointerdown', (e) => { x0 = e.clientX; });
     $(view).addEventListener('pointerup', (e) => {
@@ -1000,7 +1170,11 @@ function buildMenu() {
       if (Math.abs(dx) > 30) { sound.init(); sel(get() + (dx < 0 ? 1 : -1)); refreshMenu(); }
     });
   }
-  $('btn-start').onclick = () => (S.game === 'crawl' ? startCrawl() : startRace());
+  $('btn-start').onclick = () => (S.game === 'crawl' ? startCrawl() : S.game === 'derby' ? startDerby() : startRace());
+  // derby: "All" opponents means every other vehicle in the game
+  const all = $('opt-foes').options[0];
+  all.value = String(DERBY_CARS.length - 1);
+  all.textContent = `All (${DERBY_CARS.length - 1})`;
   $('btn-view').onclick = (e) => { e.stopPropagation(); sound.init(); openInspect(); };
   $('btn-view').addEventListener('pointerdown', (e) => e.stopPropagation());
   $('insp-back').onclick = () => closeInspect();
@@ -1015,7 +1189,7 @@ function buildMenu() {
     else if (w != null) toast('Not quite', 1.2);
   };
   $('btn-mp').onclick = () => openMultiplayer();
-  for (const id of ['opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx', 'opt-ghost', 'opt-vol']) $(id).addEventListener('change', (e) => e.target.blur());
+  for (const id of ['opt-laps', 'opt-ai', 'opt-diff', 'opt-gfx', 'opt-ghost', 'opt-vol', 'opt-foes']) $(id).addEventListener('change', (e) => e.target.blur());
   $('opt-vol').value = String(sound.volume);
   $('opt-vol').addEventListener('change', (e) => setVolume(+e.target.value));
   $('opt-ghost').value = store.get('ghost', true) ? '1' : '0';
@@ -1034,6 +1208,7 @@ function drawThumb(id, src) {
 
 function selectCar(i) {
   if (S.game === 'crawl') { S.rigIdx = (i + CRAWLERS.length) % CRAWLERS.length; if (S.mode === 'menu') setupCrawlShowcase(); return; }
+  if (S.game === 'derby') { S.derbyIdx = (i + DERBY_CARS.length) % DERBY_CARS.length; if (S.mode === 'menu') showcase(); return; }
   S.carIdx = (i + VEHICLES.length) % VEHICLES.length;
   if (S.mode === 'menu') setupShowcase();
 }
@@ -1041,6 +1216,11 @@ function selectTrack(i) {
   if (S.game === 'crawl') {
     S.courseIdx = (i + COURSES.length) % COURSES.length;
     if (S.mode === 'menu') { ensureCourse(S.courseIdx); setupCrawlShowcase(); }
+    return;
+  }
+  if (S.game === 'derby') {
+    S.arenaIdx = (i + ARENAS.length) % ARENAS.length;
+    if (S.mode === 'menu') { ensureArena(S.arenaIdx); showcase(); }
     return;
   }
   S.trackIdx = (i + TRACKS.length) % TRACKS.length;
@@ -1051,11 +1231,14 @@ function selectTrack(i) {
 // vehicle row wraps onto it.
 const menuRows = () => (S.game === 'crawl'
   ? ['car', 'paint', 'track', 'opt-ghost', 'opt-vol', 'opt-gfx', 'btn-start', 'mode']
-  : ['car', 'paint', 'track', 'opt-laps', 'opt-ai', 'opt-diff', 'opt-vol', 'opt-gfx', 'btn-start', 'btn-mp', 'mode']);
+  : S.game === 'derby'
+    ? ['car', 'paint', 'track', 'opt-foes', 'opt-diff', 'opt-vol', 'opt-gfx', 'btn-start', 'mode']
+    : ['car', 'paint', 'track', 'opt-laps', 'opt-ai', 'opt-diff', 'opt-vol', 'opt-gfx', 'btn-start', 'btn-mp', 'mode']);
+const GAMES = ['race', 'crawl', 'derby'];
 
-/** Switch the menu between racing and crawling. */
+/** Switch the menu between racing, crawling and the demolition derby. */
 function setGame(g) {
-  if (g !== 'race' && g !== 'crawl') return;
+  if (!GAMES.includes(g)) return;
   const onMode = menuRows()[S.menuRow] === 'mode';
   if (S.game !== g) {
     S.game = g;
@@ -1068,14 +1251,17 @@ function setGame(g) {
   refreshMenu();
 }
 function applyGameUI() {
-  const crawl = S.game === 'crawl';
+  const g = S.game, crawl = g === 'crawl', derby = g === 'derby';
   document.body.classList.toggle('crawl', crawl);
-  for (const e of document.querySelectorAll('.race-only')) e.hidden = crawl;
+  document.body.classList.toggle('derby', derby);
+  // race options that also apply to the derby carry the class derby-too
+  for (const e of document.querySelectorAll('.race-only')) e.hidden = crawl || (derby && !e.classList.contains('derby-too'));
   for (const e of document.querySelectorAll('.crawl-only')) e.hidden = !crawl;
-  for (const [id, on] of [['mode-race', !crawl], ['mode-crawl', crawl]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-checked', on); }
+  for (const e of document.querySelectorAll('.derby-only')) e.hidden = !derby;
+  for (const id of GAMES) { const on = id === g; $('mode-' + id).classList.toggle('on', on); $('mode-' + id).setAttribute('aria-checked', on); }
   $('car-h').textContent = crawl ? 'Rig' : 'Vehicle';
-  $('track-h').textContent = crawl ? 'Course' : 'Track';
-  $('btn-start').textContent = crawl ? 'START RUN' : 'START RACE';
+  $('track-h').textContent = crawl ? 'Course' : derby ? 'Arena' : 'Track';
+  $('btn-start').textContent = crawl ? 'START RUN' : derby ? 'START DERBY' : 'START RACE';
 }
 
 function refreshMenu() {
@@ -1085,6 +1271,7 @@ function refreshMenu() {
   drawSwatches();
   if (el && (input.lastDevice === 'keyboard' || input.lastDevice === 'gamepad')) el.classList.add('focused');
   if (S.game === 'crawl') { refreshCrawlMenu(); return; }
+  if (S.game === 'derby') { refreshDerbyMenu(); return; }
   const v = VEHICLES[S.carIdx], t = TRACKS[S.trackIdx];
   drawThumb('car-thumb', paintedThumb(v, S.carIdx) || menuThumbs[S.carIdx]);
   drawThumb('track-thumb', trackThumbs[S.trackIdx]);
@@ -1107,17 +1294,17 @@ function menuEvent(ev) {
   const crawl = S.game === 'crawl';
   if (ev === 'up' || ev === 'nav-up') S.menuRow = (S.menuRow + rows.length - 1) % rows.length;
   else if (ev === 'down' || ev === 'nav-down') S.menuRow = (S.menuRow + 1) % rows.length;
-  else if (row === 'mode' && (dir || ev === 'confirm')) { sound.init(); setGame(crawl ? 'race' : 'crawl'); sound.beep(520, 0.05, 0.08); return; }
+  else if (row === 'mode' && (dir || ev === 'confirm')) { sound.init(); setGame(GAMES[(GAMES.indexOf(S.game) + (dir || 1) + GAMES.length) % GAMES.length]); sound.beep(520, 0.05, 0.08); return; }
   else if (dir) {
-    if (row === 'car') selectCar((crawl ? S.rigIdx : S.carIdx) + dir);
+    if (row === 'car') selectCar(curCar() + dir);
     else if (row === 'paint') { const i = PAINTS.indexOf(S.paint[S.game] ?? null); setPaint(PAINTS[(i + dir + PAINTS.length) % PAINTS.length]); }
-    else if (row === 'track') selectTrack((crawl ? S.courseIdx : S.trackIdx) + dir);
+    else if (row === 'track') selectTrack(curTrack() + dir);
     else if (row.startsWith('opt')) {
       const sel = $(row);
       sel.selectedIndex = clamp(sel.selectedIndex + dir, 0, sel.options.length - 1);
       sel.dispatchEvent(new Event('change')); // controller changes apply like mouse/touch ones
     }
-  } else if (ev === 'confirm') { if (row === 'btn-mp') openMultiplayer(); else if (row === 'car' || row === 'paint') openInspect(); else if (crawl) startCrawl(); else startRace(); return; }
+  } else if (ev === 'confirm') { if (row === 'btn-mp') openMultiplayer(); else if (row === 'car' || row === 'paint') openInspect(); else if (crawl) startCrawl(); else if (S.game === 'derby') startDerby(); else startRace(); return; }
   else return;
   sound.init();
   sound.beep(dir ? 520 : 440, 0.05, 0.08);
@@ -1141,7 +1328,7 @@ function doAction(a) {
     S.mode = S.pausedFrom || 'race'; showScreen(null); $('hud').classList.remove('hidden');
   }
   else if (a === 'leave' || a === 'lobby') { S.mpPaused = false; mp?.returnToLobby(); }
-  else if (a === 'restart') (S.crawl ? startCrawl() : startRace());
+  else if (a === 'restart') (S.crawl ? startCrawl() : S.derby ? startDerby() : startRace());
   else if (a === 'menu') goMenu();
 }
 
@@ -1176,7 +1363,10 @@ function handleEvents(events) {
         toast('📷 ' + CAM_MODES[S.camMode], 1);
       } else if (ev === 'reset' && S.crawl) {
         if (S.mode === 'race') for (const e of S.crawl.reset('RESET')) crawlEvent(e);
-      } else if (ev === 'reset' && S.mode === 'race' && !S.player.finished) S.player.respawn();
+      } else if (ev === 'reset' && S.mode === 'race' && !S.player.finished && !S.player.wrecked) {
+        S.player.respawn();
+        S.derby?.hurt(S.player, 5);
+      }
     } else if (S.mode === 'paused' || S.mode === 'results' || S.mpPaused) {
       const btns = overlayButtons();
       if (!btns.length) continue;
@@ -1645,6 +1835,25 @@ function refreshCrawlMenu() {
     `<div class="stat">${k}<div class="bar"><i style="width:${Math.round(clamp(x, 0.05, 1) * 100)}%"></i></div></div>`).join('');
 }
 
+let arenaThumbs = null;
+const getRigThumbs = () => (rigThumbs ||= makeThumbs(CRAWLERS, (spec) => buildCrawler(spec), RIG_BIG, RIG_LOOK));
+function refreshDerbyMenu() {
+  const e = DERBY_CARS[S.derbyIdx], a = ARENAS[S.arenaIdx], v = e.spec;
+  arenaThumbs ||= ARENAS.map((d) => trackThumb(d));
+  drawThumb('car-thumb', paintedThumb(v, S.derbyIdx) || (e.rig ? getRigThumbs()[e.idx] : menuThumbs[e.idx]));
+  drawThumb('track-thumb', arenaThumbs[S.arenaIdx]);
+  $('car-name').textContent = v.name;
+  $('car-kind').textContent = e.rig ? `${v.kind} · Crawler` : `${v.kind} · ${DRIVE_LABEL[v.drive] ?? '4WD'}`;
+  $('car-count').textContent = `${S.derbyIdx + 1} / ${DERBY_CARS.length}`;
+  $('track-name').textContent = a.name;
+  $('track-desc').textContent = a.desc;
+  $('track-count').textContent = `${S.arenaIdx + 1} / ${ARENAS.length}`;
+  const wins = store.get(`derbywins.${a.id}`, 0);
+  $('track-best').textContent = wins ? `Your wins here: ${wins}` : 'Last one running wins';
+  $('car-stats').innerHTML = Object.entries(derbyStats(v)).map(([k, x]) =>
+    `<div class="stat">${k}<div class="bar"><i style="width:${Math.round(clamp(x, 0.05, 1) * 100)}%"></i></div></div>`).join('');
+}
+
 // ---------------------------------------------------------------------------
 // Paint and the fly-around view of your ride
 // ---------------------------------------------------------------------------
@@ -1677,7 +1886,7 @@ function drawSwatches() {
 /** Repaint the player's ride for the current mode (null = its own colors). */
 function setPaint(c) {
   S.paint[S.game] = c;
-  store.set(S.game === 'crawl' ? 'rigPaint' : 'paint', c);
+  store.set({ crawl: 'rigPaint', derby: 'derbyPaint' }[S.game] ?? 'paint', c);
   if (S.mode === 'menu' || S.mode === 'inspect') showcase();
   sound.beep(600, 0.04, 0.06);
   if (S.mode === 'menu') refreshMenu(); else drawSwatches();
@@ -1690,8 +1899,9 @@ function paintedThumb(spec, idx) {
   if (c == null) return null;
   const key = `${S.game}|${idx}|${c}`;
   if (!paintThumbs.has(key)) {
-    paintThumbs.set(key, S.game === 'crawl'
-      ? makeThumbs([spec], (sp) => buildCrawler(sp, { color: c }), RIG_BIG, RIG_LOOK)[0]
+    const rig = S.game === 'crawl' ? spec : S.game === 'derby' ? spec.rig : null;   // derby crawlers carry their crawler spec
+    paintThumbs.set(key, rig
+      ? makeThumbs([rig], (sp) => buildCrawler(sp, { color: c }), RIG_BIG, RIG_LOOK)[0]
       : makeThumbs([spec], (sp) => buildVehicle(sp, c))[0]);
   }
   return paintThumbs.get(key);
@@ -1808,7 +2018,8 @@ function frame(now) {
   } else if (S.mode === 'race' || S.mode === 'countdown' || S.mode === 'results') {
     updateRace(dt);
     particles.update(dt);
-    if (S.mode !== 'results') updateHud(dt);
+    if (S.mode !== 'results') (S.derby ? updateDerbyHud() : updateHud(dt));
+    if (S.mode !== 'paused') debris.update(dt, (x, z, hint) => S.track.project(x, z, hint));
     const p = S.player;
     sound.engine(p.forwardSpeed, p.spec.maxSpeed, S.mode === 'countdown' ? input.throttle : p.controls.throttle, p.slip, p.surface, S.mode !== 'results');
   } else if ((S.mode === 'menu' || S.mode === 'mp' || S.mode === 'inspect') && S.player) {

@@ -429,7 +429,7 @@ export class Track {
 
     this._buildBarriers(group, R);
     this._buildPillars(group);
-    this._buildStart(group);
+    if (!def.arena) this._buildStart(group); // derby arenas: no start line or lights
     this._buildSky(group);
     this._buildScenery(group, R);
     this._buildLights(group);
@@ -880,7 +880,7 @@ export class Track {
     stand.rotation.y = p0.yaw + Math.PI / 2;
     group.add(stand);
     this.standCam = new THREE.Vector3(p0.x, 8.5, p0.z);
-    if (!this.def.indoor && this.def.weather !== 'storm') this._buildPits(group, R, p0);
+    if (!this.def.indoor && this.def.weather !== 'storm' && !this.def.arena) this._buildPits(group, R, p0);
   }
 
   /** Pit area next to the driver's stand: team gazebos with tables, a tyre stack. */

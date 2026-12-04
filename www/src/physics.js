@@ -597,7 +597,8 @@ export class Car {
         const k = Math.max(0, vt - 0.3 * vn * 1.35) / vt;
         this.vel.x *= k; this.vel.z *= k;
       }
-      if (vn > 4) this.events.push({ type: 'hit', strength: vn });
+      // contact point on the footprint's wall side, and the direction the blow pushes (inward)
+      if (vn > 4) this.events.push({ type: 'hit', strength: vn, wall: true, x: this.pos.x + nx * reach, z: this.pos.z + nz * reach, dx: -nx, dz: -nz });
       // slammed in sideways: the wheels trip and the car barrels back off the wall
       // (nose first, it flips back over its tail instead)
       const sideOn = Math.abs(-fz * nx + fx * nz), hard = vn * (0.55 + 0.45 * sideOn);
@@ -736,7 +737,8 @@ function collidePair(a, b, onHit, onlyA = false) {
     b.vel.x += (j / b.mass) * nx; b.vel.z += (j / b.mass) * nz;
     b.yawRate += Math.max(-3, Math.min(3, (j * cb) / b.inertia));
   }
-  if (-vn > 3) onHit && onHit(a, b, -vn);
+  // (contact point and normal a -> b: the blow pushes a along -n and b along +n)
+  if (-vn > 3) onHit && onHit(a, b, -vn, cx, cz, nx, nz);
   // T-boned: a hard hit square on a car's side trips it over (away from the hit)
   for (const [c, dv, sx, sz] of [[a, j / a.mass, -nx, -nz], [b, onlyA ? 0 : j / b.mass, nx, nz]]) {
     if (!c.grounded || c.tumble || c.remote) continue;
